@@ -16,6 +16,10 @@ public:
     void timerCallback() override;
 
 private:
+    //======================================================================
+    // Premium Gothic Look And Feel
+    //======================================================================
+
     class GothicLookAndFeel : public juce::LookAndFeel_V4
     {
     public:
@@ -41,15 +45,103 @@ private:
         const juce::Colour neonRed { 0xffff0033 };
         const juce::Colour bloodRed { 0xff8a0000 };
         const juce::Colour textSilver { 0xffcccccc };
+        const juce::Colour darkBurgundy { 0xff240609 };
+        const juce::Colour woodBrown { 0xff382116 };
     };
 
     GothicLookAndFeel gothicLF;
+
+    //======================================================================
+    // Central Display
+    //======================================================================
+
+    class CentralDisplay : public juce::Component
+    {
+    public:
+        explicit CentralDisplay (WaveringAudioProcessor&);
+
+        void paint (juce::Graphics&) override;
+        void resized() override;
+
+        void nextPage();
+        void previousPage();
+
+    private:
+        enum class Page
+        {
+            Main = 0,
+            Scope,
+            Spectrum,
+            Distortion,
+            Waveguide,
+            System,
+            VuMeter,
+            Count
+        };
+
+        WaveringAudioProcessor& processor;
+
+        int currentPage = 0;
+
+        juce::TextButton previousButton;
+        juce::TextButton nextButton;
+
+        juce::String getPageName() const;
+
+        void drawMainPage (
+            juce::Graphics&,
+            juce::Rectangle<float>);
+
+        void drawScopePage (
+            juce::Graphics&,
+            juce::Rectangle<float>);
+
+        void drawSpectrumPage (
+            juce::Graphics&,
+            juce::Rectangle<float>);
+
+        void drawDistortionPage (
+            juce::Graphics&,
+            juce::Rectangle<float>);
+
+        void drawWaveguidePage (
+            juce::Graphics&,
+            juce::Rectangle<float>);
+
+        void drawSystemPage (
+            juce::Graphics&,
+            juce::Rectangle<float>);
+
+        void drawVuMeterPage (
+            juce::Graphics&,
+            juce::Rectangle<float>);
+
+        void drawWaveform (
+            juce::Graphics&,
+            juce::Rectangle<float>,
+            const WaveringAudioProcessor::VisualizationData&,
+            bool showInput,
+            bool showOutput);
+
+        float getParameterValue (
+            const juce::String& parameterID) const noexcept;
+
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CentralDisplay)
+    };
+
+    CentralDisplay centralDisplay;
+
+    //======================================================================
+    // Premium Knobs
+    //======================================================================
 
     struct PremiumKnob : public juce::Slider
     {
         PremiumKnob()
         {
-            setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+            setSliderStyle (
+                juce::Slider::RotaryHorizontalVerticalDrag);
+
             setTextBoxStyle (
                 juce::Slider::TextBoxBelow,
                 false,
@@ -62,16 +154,23 @@ private:
     {
         GothicLabel()
         {
-            setJustificationType (juce::Justification::centred);
+            setJustificationType (
+                juce::Justification::centred);
+
             setFont (
                 juce::Font (
-                    "Courier New",
+                    "Georgia",
                     12.0f,
                     juce::Font::bold));
         }
     };
 
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>
+    //======================================================================
+    // APVTS Attachments
+    //======================================================================
+
+    std::unique_ptr<
+        juce::AudioProcessorValueTreeState::SliderAttachment>
         driveAtt,
         toneAtt,
         biasAtt,
@@ -84,21 +183,58 @@ private:
         charAtt,
         waveMixAtt;
 
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>
+    std::unique_ptr<
+        juce::AudioProcessorValueTreeState::ButtonAttachment>
         distOnAtt,
         waveOnAtt;
 
-    PremiumKnob driveKnob, toneKnob, biasKnob, bodyKnob, mixKnob;
-    GothicLabel driveLbl, toneLbl, biasLbl, bodyLbl, mixLbl;
+    //======================================================================
+    // Distortion Controls
+    //======================================================================
+
+    PremiumKnob driveKnob;
+    PremiumKnob toneKnob;
+    PremiumKnob biasKnob;
+    PremiumKnob bodyKnob;
+    PremiumKnob mixKnob;
+
+    GothicLabel driveLbl;
+    GothicLabel toneLbl;
+    GothicLabel biasLbl;
+    GothicLabel bodyLbl;
+    GothicLabel mixLbl;
+
     juce::TextButton distOnBtn;
 
-    PremiumKnob rateKnob, resKnob, fbKnob, dampKnob, charKnob, waveMixKnob;
-    GothicLabel rateLbl, resLbl, fbLbl, dampLbl, charLbl, waveMixLbl;
+    //======================================================================
+    // Waveguide Controls
+    //======================================================================
+
+    PremiumKnob rateKnob;
+    PremiumKnob resKnob;
+    PremiumKnob fbKnob;
+    PremiumKnob dampKnob;
+    PremiumKnob charKnob;
+    PremiumKnob waveMixKnob;
+
+    GothicLabel rateLbl;
+    GothicLabel resLbl;
+    GothicLabel fbLbl;
+    GothicLabel dampLbl;
+    GothicLabel charLbl;
+    GothicLabel waveMixLbl;
+
     juce::TextButton waveOnBtn;
+
+    //======================================================================
+    // Main Interface
+    //======================================================================
 
     GothicLabel titleLbl;
 
-    juce::Rectangle<int> distortionArea, waveguideArea;
+    juce::Rectangle<int> displayArea;
+    juce::Rectangle<int> distortionArea;
+    juce::Rectangle<int> waveguideArea;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (
         WaveringAudioProcessorEditor)
