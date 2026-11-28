@@ -1,3 +1,4 @@
+
 name: Wavering Distortion Mod - Stable Build
 
 on:
@@ -7,12 +8,14 @@ on:
       - fix/ci-build-main-trigger
       - fix/restore-stable-baseline
       - feature/premium-dsp-development
+      - feature/distortion-only-clean
 
   pull_request:
     branches:
       - main
       - fix/restore-stable-baseline
       - feature/premium-dsp-development
+      - feature/distortion-only-clean
 
   workflow_dispatch:
 
