@@ -1,836 +1,540 @@
+#include "DistortionDSP.h"
 
-#include "PluginEditor.h"
-#include "PluginProcessor.h"
-
-#include <cmath>
-
-//==============================================================================
-// Gothic Look And Feel
-//==============================================================================
-
-WaveringAudioProcessorEditor::GothicLookAndFeel::GothicLookAndFeel()
+namespace
 {
-    setColour (juce::TextButton::buttonColourId, graphite);
-    setColour (juce::TextButton::buttonOnColourId, neonRed);
-    setColour (juce::TextButton::textColourOnId, bgBlack);
-    setColour (juce::TextButton::textColourOffId, textSilver);
+constexpr float pi = 3.14159265358979323846f;
 
-    setColour (juce::Label::textColourId, textSilver);
-    setColour (
-        juce::Label::backgroundColourId,
-        juce::Colours::transparentBlack);
+constexpr float maximumWet = 1.0f;
+constexpr float maximumInput = 16.0f;
+
+constexpr float minimumSampleRate = 8000.0f;
+constexpr float maximumSampleRate = 384000.0f;
+
+constexpr double smoothingTimeSeconds = 0.015;
+
+constexpr float bodyCutoffHz = 180.0f;
 }
 
-void WaveringAudioProcessorEditor::GothicLookAndFeel::drawRotarySlider (
-    juce::Graphics& g,
-    int x,
-    int y,
-    int width,
-    int height,
-    float sliderPos,
-    const float rotaryStartAngle,
-    const float rotaryEndAngle,
-    juce::Slider&)
+void DistortionDSP::Smoother::reset(
+    int rampSamples,
+    float initial) noexcept
 {
-    auto bounds = juce::Rectangle<float> (
-        static_cast<float> (x),
-        static_cast<float> (y),
-        static_cast<float> (width),
-        static_cast<float> (height)).reduced (3.0f);
+    rampLength = std::max(1, rampSamples);
 
-    const float radius = juce::jmin (
-        bounds.getWidth(),
-        bounds.getHeight()) * 0.5f;
+    current = initial;
+    target = initial;
 
-    const auto centre = bounds.getCentre();
-
-    const float angle = rotaryStartAngle
-                      + sliderPos * (rotaryEndAngle - rotaryStartAngle);
-
-    const float ringRadius = radius * 0.91f;
-    const float lineWidth = juce::jmax (2.0f, radius * 0.09f);
-
-    // Dark outer chassis.
-    g.setColour (juce::Colours::black);
-    g.fillEllipse (bounds);
-
-    // Metallic outer rim.
-    juce::ColourGradient rimGradient (
-        juce::Colour (0xff777777),
-        centre.x,
-        bounds.getY(),
-        juce::Colour (0xff111111),
-        centre.x,
-        bounds.getBottom(),
-        false);
-
-    g.setGradientFill (rimGradient);
-    g.fillEllipse (bounds.reduced (1.0f));
-
-    // Background arc.
-    juce::Path backgroundArc;
-
-    backgroundArc.addCentredArc (
-        centre.x,
-        centre.y,
-        ringRadius,
-        ringRadius,
-        0.0f,
-        rotaryStartAngle,
-        rotaryEndAngle,
-        true);
-
-    g.setColour (juce::Colour (0xff292929));
-
-    g.strokePath (
-        backgroundArc,
-        juce::PathStrokeType (
-            lineWidth,
-            juce::PathStrokeType::curved,
-            juce::PathStrokeType::rounded));
-
-    // Red neon value arc.
-    juce::Path valueArc;
-
-    valueArc.addCentredArc (
-        centre.x,
-        centre.y,
-        ringRadius,
-        ringRadius,
-        0.0f,
-        rotaryStartAngle,
-        angle,
-        true);
-
-    g.setColour (neonRed.withAlpha (0.12f));
-    g.strokePath (
-        valueArc,
-        juce::PathStrokeType (lineWidth + 9.0f));
-
-    g.setColour (bloodRed.withAlpha (0.65f));
-    g.strokePath (
-        valueArc,
-        juce::PathStrokeType (lineWidth + 3.0f));
-
-    g.setColour (neonRed);
-
-    g.strokePath (
-        valueArc,
-        juce::PathStrokeType (
-            lineWidth,
-            juce::PathStrokeType::curved,
-            juce::PathStrokeType::rounded));
-
-    // Knob body.
-    auto knobBounds = bounds.reduced (radius * 0.30f);
-
-    juce::ColourGradient knobGradient (
-        juce::Colour (0xff555555),
-        knobBounds.getX(),
-        knobBounds.getY(),
-        juce::Colour (0xff101010),
-        knobBounds.getRight(),
-        knobBounds.getBottom(),
-        false);
-
-    g.setGradientFill (knobGradient);
-    g.fillEllipse (knobBounds);
-
-    // Inner metallic edge.
-    g.setColour (juce::Colour (0xff858585).withAlpha (0.65f));
-    g.drawEllipse (knobBounds, 1.2f);
-
-    // Subtle inner highlight.
-    // JUCE Graphics has no drawArc(), so use Path::addArc().
-    juce::Path highlightArc;
-
-    highlightArc.addArc (
-        knobBounds.getX() + 3.0f,
-        knobBounds.getY() + 3.0f,
-        knobBounds.getWidth() - 6.0f,
-        knobBounds.getHeight() - 6.0f,
-        juce::MathConstants<float>::pi * 1.15f,
-        juce::MathConstants<float>::pi * 1.85f,
-        true);
-
-    g.setColour (juce::Colours::white.withAlpha (0.08f));
-
-    g.strokePath (
-        highlightArc,
-        juce::PathStrokeType (2.0f));
-
-    // Indicator.
-    const juce::Point<float> indicatorPoint (
-        centre.x + std::cos (
-            angle - juce::MathConstants<float>::halfPi)
-            * radius * 0.52f,
-
-        centre.y + std::sin (
-            angle - juce::MathConstants<float>::halfPi)
-            * radius * 0.52f);
-
-    juce::Path indicator;
-
-    indicator.startNewSubPath (centre);
-    indicator.lineTo (indicatorPoint);
-
-    g.setColour (neonRed.withAlpha (0.25f));
-    g.strokePath (
-        indicator,
-        juce::PathStrokeType (6.0f));
-
-    g.setColour (neonRed);
-
-    g.strokePath (
-        indicator,
-        juce::PathStrokeType (
-            2.5f,
-            juce::PathStrokeType::curved,
-            juce::PathStrokeType::rounded));
-
-    g.setColour (juce::Colour (0xffff6680));
-
-    g.fillEllipse (
-        centre.x - 2.5f,
-        centre.y - 2.5f,
-        5.0f,
-        5.0f);
+    increment = 0.0f;
+    remaining = 0;
 }
 
-juce::Font WaveringAudioProcessorEditor::GothicLookAndFeel::getLabelFont (
-    juce::Label&)
+void DistortionDSP::Smoother::setTarget(float value) noexcept
 {
-    return juce::Font (
-        "Georgia",
-        13.0f,
-        juce::Font::bold);
-}
-
-void WaveringAudioProcessorEditor::GothicLookAndFeel::drawLabel (
-    juce::Graphics& g,
-    juce::Label& label)
-{
-    if (label.isBeingEdited())
+    if (!std::isfinite(value) || value == target)
         return;
 
-    auto bounds = label.getLocalBounds();
+    target = value;
+    remaining = rampLength;
 
-    g.setColour (
-        label.findColour (juce::Label::textColourId));
-
-    g.setFont (getLabelFont (label));
-
-    g.drawFittedText (
-        label.getText(),
-        bounds,
-        label.getJustificationType(),
-        1);
+    increment = (target - current)
+              / static_cast<float>(remaining);
 }
 
-//==============================================================================
-// Editor Constructor
-//==============================================================================
-
-WaveringAudioProcessorEditor::WaveringAudioProcessorEditor (
-    WaveringAudioProcessor& p)
-    : AudioProcessorEditor (&p)
+float DistortionDSP::Smoother::next() noexcept
 {
-    setLookAndFeel (&gothicLF);
-    setOpaque (true);
-
-    auto setupKnob = [this] (PremiumKnob& knob)
+    if (remaining > 0)
     {
-        knob.setSliderStyle (
-            juce::Slider::RotaryHorizontalVerticalDrag);
+        current += increment;
+        --remaining;
 
-        knob.setTextBoxStyle (
-            juce::Slider::TextBoxBelow,
-            false,
-            58,
-            20);
+        if (remaining == 0)
+            current = target;
+    }
 
-        knob.setColour (
-            juce::Slider::textBoxTextColourId,
-            gothicLF.textSilver);
-
-        knob.setColour (
-            juce::Slider::textBoxBackgroundColourId,
-            juce::Colour (0xff090909));
-
-        knob.setColour (
-            juce::Slider::textBoxOutlineColourId,
-            gothicLF.bloodRed);
-
-        knob.setColour (
-            juce::Slider::rotarySliderFillColourId,
-            gothicLF.neonRed);
-
-        knob.setColour (
-            juce::Slider::rotarySliderOutlineColourId,
-            gothicLF.graphite);
-
-        knob.setLookAndFeel (&gothicLF);
-    };
-
-    auto setupLabel = [this] (
-        GothicLabel& label,
-        const juce::String& text)
-    {
-        label.setText (
-            text,
-            juce::dontSendNotification);
-
-        label.setJustificationType (
-            juce::Justification::centred);
-
-        label.setColour (
-            juce::Label::textColourId,
-            gothicLF.textSilver);
-
-        label.setLookAndFeel (&gothicLF);
-    };
-
-    // Distortion controls.
-    addAndMakeVisible (driveKnob);
-    setupKnob (driveKnob);
-
-    driveAtt.reset (
-        new juce::AudioProcessorValueTreeState::SliderAttachment (
-            p.apvts,
-            "drive",
-            driveKnob));
-
-    addAndMakeVisible (driveLbl);
-    setupLabel (driveLbl, "DRIVE");
-
-    addAndMakeVisible (toneKnob);
-    setupKnob (toneKnob);
-
-    toneAtt.reset (
-        new juce::AudioProcessorValueTreeState::SliderAttachment (
-            p.apvts,
-            "tone",
-            toneKnob));
-
-    addAndMakeVisible (toneLbl);
-    setupLabel (toneLbl, "TONE");
-
-    addAndMakeVisible (biasKnob);
-    setupKnob (biasKnob);
-
-    biasAtt.reset (
-        new juce::AudioProcessorValueTreeState::SliderAttachment (
-            p.apvts,
-            "bias",
-            biasKnob));
-
-    addAndMakeVisible (biasLbl);
-    setupLabel (biasLbl, "BIAS");
-
-    addAndMakeVisible (bodyKnob);
-    setupKnob (bodyKnob);
-
-    bodyAtt.reset (
-        new juce::AudioProcessorValueTreeState::SliderAttachment (
-            p.apvts,
-            "body",
-            bodyKnob));
-
-    addAndMakeVisible (bodyLbl);
-    setupLabel (bodyLbl, "BODY");
-
-    addAndMakeVisible (mixKnob);
-    setupKnob (mixKnob);
-
-    mixAtt.reset (
-        new juce::AudioProcessorValueTreeState::SliderAttachment (
-            p.apvts,
-            "mix",
-            mixKnob));
-
-    addAndMakeVisible (mixLbl);
-    setupLabel (mixLbl, "MIX");
-
-    addAndMakeVisible (distOnBtn);
-
-    distOnBtn.setButtonText ("DISTORTION  ON");
-    distOnBtn.setClickingTogglesState (true);
-
-    distOnBtn.setColour (
-        juce::TextButton::buttonColourId,
-        gothicLF.graphite);
-
-    distOnBtn.setColour (
-        juce::TextButton::buttonOnColourId,
-        gothicLF.neonRed);
-
-    distOnAtt.reset (
-        new juce::AudioProcessorValueTreeState::ButtonAttachment (
-            p.apvts,
-            "distortionEnabled",
-            distOnBtn));
-
-    // Waveguide controls.
-    addAndMakeVisible (rateKnob);
-    setupKnob (rateKnob);
-
-    rateAtt.reset (
-        new juce::AudioProcessorValueTreeState::SliderAttachment (
-            p.apvts,
-            "waveRate",
-            rateKnob));
-
-    addAndMakeVisible (rateLbl);
-    setupLabel (rateLbl, "RATE");
-
-    addAndMakeVisible (resKnob);
-    setupKnob (resKnob);
-
-    resAtt.reset (
-        new juce::AudioProcessorValueTreeState::SliderAttachment (
-            p.apvts,
-            "waveResonance",
-            resKnob));
-
-    addAndMakeVisible (resLbl);
-    setupLabel (resLbl, "RESONANCE");
-
-    addAndMakeVisible (fbKnob);
-    setupKnob (fbKnob);
-
-    fbAtt.reset (
-        new juce::AudioProcessorValueTreeState::SliderAttachment (
-            p.apvts,
-            "waveFeedback",
-            fbKnob));
-
-    addAndMakeVisible (fbLbl);
-    setupLabel (fbLbl, "FEEDBACK");
-
-    addAndMakeVisible (dampKnob);
-    setupKnob (dampKnob);
-
-    dampAtt.reset (
-        new juce::AudioProcessorValueTreeState::SliderAttachment (
-            p.apvts,
-            "waveDamping",
-            dampKnob));
-
-    addAndMakeVisible (dampLbl);
-    setupLabel (dampLbl, "DAMPING");
-
-    addAndMakeVisible (charKnob);
-    setupKnob (charKnob);
-
-    charAtt.reset (
-        new juce::AudioProcessorValueTreeState::SliderAttachment (
-            p.apvts,
-            "waveCharacter",
-            charKnob));
-
-    addAndMakeVisible (charLbl);
-    setupLabel (charLbl, "CHARACTER");
-
-    addAndMakeVisible (waveMixKnob);
-    setupKnob (waveMixKnob);
-
-    waveMixAtt.reset (
-        new juce::AudioProcessorValueTreeState::SliderAttachment (
-            p.apvts,
-            "waveMix",
-            waveMixKnob));
-
-    addAndMakeVisible (waveMixLbl);
-    setupLabel (waveMixLbl, "WAVE MIX");
-
-    addAndMakeVisible (waveOnBtn);
-
-    waveOnBtn.setButtonText ("WAVEGUIDE  ON");
-    waveOnBtn.setClickingTogglesState (true);
-
-    waveOnBtn.setColour (
-        juce::TextButton::buttonColourId,
-        gothicLF.graphite);
-
-    waveOnBtn.setColour (
-        juce::TextButton::buttonOnColourId,
-        gothicLF.neonRed);
-
-    waveOnAtt.reset (
-        new juce::AudioProcessorValueTreeState::ButtonAttachment (
-            p.apvts,
-            "waveguideEnabled",
-            waveOnBtn));
-
-    // Main title.
-    addAndMakeVisible (titleLbl);
-
-    titleLbl.setText (
-        "WAVERING DISTORTION MOD2",
-        juce::dontSendNotification);
-
-    titleLbl.setFont (
-        juce::Font (
-            "Georgia",
-            23.0f,
-            juce::Font::bold));
-
-    titleLbl.setJustificationType (
-        juce::Justification::centred);
-
-    titleLbl.setColour (
-        juce::Label::textColourId,
-        gothicLF.neonRed);
-
-    titleLbl.setLookAndFeel (&gothicLF);
-
-    setSize (1000, 650);
-
-    startTimerHz (30);
+    return current;
 }
 
-//==============================================================================
-// Destructor
-//==============================================================================
-
-WaveringAudioProcessorEditor::~WaveringAudioProcessorEditor()
+float DistortionDSP::finiteOrZero(float value) noexcept
 {
-    driveKnob.setLookAndFeel (nullptr);
-    toneKnob.setLookAndFeel (nullptr);
-    biasKnob.setLookAndFeel (nullptr);
-    bodyKnob.setLookAndFeel (nullptr);
-    mixKnob.setLookAndFeel (nullptr);
-
-    rateKnob.setLookAndFeel (nullptr);
-    resKnob.setLookAndFeel (nullptr);
-    fbKnob.setLookAndFeel (nullptr);
-    dampKnob.setLookAndFeel (nullptr);
-    charKnob.setLookAndFeel (nullptr);
-    waveMixKnob.setLookAndFeel (nullptr);
-
-    driveLbl.setLookAndFeel (nullptr);
-    toneLbl.setLookAndFeel (nullptr);
-    biasLbl.setLookAndFeel (nullptr);
-    bodyLbl.setLookAndFeel (nullptr);
-    mixLbl.setLookAndFeel (nullptr);
-
-    rateLbl.setLookAndFeel (nullptr);
-    resLbl.setLookAndFeel (nullptr);
-    fbLbl.setLookAndFeel (nullptr);
-    dampLbl.setLookAndFeel (nullptr);
-    charLbl.setLookAndFeel (nullptr);
-    waveMixLbl.setLookAndFeel (nullptr);
-
-    titleLbl.setLookAndFeel (nullptr);
-
-    setLookAndFeel (nullptr);
+    return std::isfinite(value) ? value : 0.0f;
 }
 
-//==============================================================================
-// Paint
-//==============================================================================
-
-void WaveringAudioProcessorEditor::paint (juce::Graphics& g)
+float DistortionDSP::clampParameter(
+    float value,
+    float low,
+    float high) noexcept
 {
-    // Main chassis background.
-    juce::ColourGradient background (
-        juce::Colour (0xff050505),
-        0.0f,
-        0.0f,
-        juce::Colour (0xff202020),
-        0.0f,
-        static_cast<float> (getHeight()),
-        false);
-
-    g.setGradientFill (background);
-    g.fillAll();
-
-    // Header screen.
-    auto screen = getLocalBounds()
-                    .removeFromTop (68)
-                    .reduced (18, 8);
-
-    g.setColour (juce::Colour (0xff080000));
-    g.fillRoundedRectangle (screen.toFloat(), 7.0f);
-
-    g.setColour (gothicLF.bloodRed);
-    g.drawRoundedRectangle (screen.toFloat(), 7.0f, 1.5f);
-
-    auto innerScreen = screen.reduced (4);
-
-    g.setColour (gothicLF.neonRed.withAlpha (0.08f));
-    g.fillRoundedRectangle (innerScreen.toFloat(), 5.0f);
-
-    // Screen highlight.
-    g.setColour (
-        juce::Colour (0xffff334f).withAlpha (0.35f));
-
-    g.drawHorizontalLine (
-        screen.getY() + 2,
-        static_cast<float> (screen.getX() + 12),
-        static_cast<float> (screen.getRight() - 12));
-
-    // Module panels.
-    auto drawPanel = [this, &g] (
-        juce::Rectangle<int> bounds,
-        const juce::String& heading)
-    {
-        auto plate = bounds.toFloat();
-
-        juce::ColourGradient panelGradient (
-            juce::Colour (0xff292929),
-            plate.getX(),
-            plate.getY(),
-            juce::Colour (0xff101010),
-            plate.getX(),
-            plate.getBottom(),
-            false);
-
-        g.setGradientFill (panelGradient);
-        g.fillRoundedRectangle (plate, 10.0f);
-
-        // Outer red edge.
-        g.setColour (
-            gothicLF.bloodRed.withAlpha (0.85f));
-
-        g.drawRoundedRectangle (plate, 10.0f, 1.6f);
-
-        // Inner edge.
-        g.setColour (
-            juce::Colours::white.withAlpha (0.045f));
-
-        g.drawRoundedRectangle (
-            plate.reduced (3.0f),
-            8.0f,
-            1.0f);
-
-        // Heading.
-        auto headingArea = bounds.reduced (12, 0)
-                                .removeFromTop (34);
-
-        g.setColour (gothicLF.neonRed);
-
-        g.setFont (
-            juce::Font (
-                "Georgia",
-                16.0f,
-                juce::Font::bold));
-
-        g.drawFittedText (
-            heading,
-            headingArea,
-            juce::Justification::centred,
-            1);
-
-        // Separator.
-        g.setColour (
-            gothicLF.bloodRed.withAlpha (0.8f));
-
-        g.drawHorizontalLine (
-            headingArea.getBottom() + 2,
-            static_cast<float> (bounds.getX() + 14),
-            static_cast<float> (bounds.getRight() - 14));
-    };
-
-    drawPanel (
-        distortionArea,
-        "I  /  DISTORTION");
-
-    drawPanel (
-        waveguideArea,
-        "II  /  WAVEGUIDE");
-
-    // Chassis screws.
-    auto drawScrew = [&g] (float x, float y)
-    {
-        g.setColour (juce::Colours::black);
-
-        g.fillEllipse (
-            x - 5.0f,
-            y - 5.0f,
-            10.0f,
-            10.0f);
-
-        g.setColour (juce::Colour (0xff777777));
-
-        g.drawEllipse (
-            x - 4.0f,
-            y - 4.0f,
-            8.0f,
-            8.0f,
-            1.0f);
-
-        g.setColour (juce::Colour (0xffaaaaaa));
-
-        g.drawLine (
-            x - 2.0f,
-            y,
-            x + 2.0f,
-            y,
-            1.0f);
-    };
-
-    drawScrew (10.0f, 10.0f);
-
-    drawScrew (
-        static_cast<float> (getWidth() - 10),
-        10.0f);
-
-    drawScrew (
-        10.0f,
-        static_cast<float> (getHeight() - 10));
-
-    drawScrew (
-        static_cast<float> (getWidth() - 10),
-        static_cast<float> (getHeight() - 10));
+    return std::clamp(finiteOrZero(value), low, high);
 }
 
-//==============================================================================
-// Responsive Layout
-//==============================================================================
-
-void WaveringAudioProcessorEditor::resized()
+int DistortionDSP::validModeIndex(Mode mode) noexcept
 {
-    auto bounds = getLocalBounds();
+    const int value = static_cast<int>(mode);
+    return value >= 0 && value <= 4 ? value : 0;
+}
 
-    auto header = bounds.removeFromTop (76);
+int DistortionDSP::validCharacterIndex(Character character) noexcept
+{
+    const int value = static_cast<int>(character);
+    return value >= 0 && value <= 2 ? value : 0;
+}
 
-    titleLbl.setBounds (
-        header.reduced (25, 4));
-
-    bounds.reduce (16, 5);
-
-    const int gap = 14;
-
-    const int panelWidth =
-        (bounds.getWidth() - gap) / 2;
-
-    distortionArea = bounds.removeFromLeft (panelWidth);
-
-    bounds.removeFromLeft (gap);
-
-    waveguideArea = bounds;
-
-    auto layoutControls = [] (
-        juce::Rectangle<int> panel,
-        int controlCount,
-        juce::Slider** sliders,
-        juce::Label** labels,
-        juce::TextButton& button)
+void DistortionDSP::prepare(
+    double newSampleRate,
+    const Parameters& initial) noexcept
+{
+    if (!std::isfinite(newSampleRate)
+        || newSampleRate < minimumSampleRate)
     {
-        auto content = panel.reduced (10, 43);
+        sampleRate = 44100.0;
+    }
+    else
+    {
+        sampleRate = std::clamp(
+            newSampleRate,
+            static_cast<double>(minimumSampleRate),
+            static_cast<double>(maximumSampleRate));
+    }
 
-        const int buttonHeight = 34;
+    const int rampSamples = std::max(
+        1,
+        static_cast<int>(sampleRate * smoothingTimeSeconds));
 
-        auto buttonArea = content.removeFromBottom (
-            buttonHeight);
+    driveSmoother.reset(
+        rampSamples,
+        clampParameter(initial.drive, 0.0f, 10.0f));
 
-        button.setBounds (
-            buttonArea.reduced (8, 2));
+    toneSmoother.reset(
+        rampSamples,
+        clampParameter(initial.tone, 0.0f, 10.0f));
 
-        content.removeFromBottom (12);
+    biasSmoother.reset(
+        rampSamples,
+        clampParameter(initial.bias, 0.0f, 10.0f));
 
-        const int columnWidth =
-            content.getWidth() / controlCount;
+    bodySmoother.reset(
+        rampSamples,
+        clampParameter(initial.body, 0.0f, 10.0f));
 
-        const int labelHeight = 25;
+    mixSmoother.reset(
+        rampSamples,
+        clampParameter(initial.mix, 0.0f, 10.0f));
 
-        auto labelRow = content.removeFromTop (
-            labelHeight);
+    modeSmoother.reset(
+        rampSamples,
+        static_cast<float>(validModeIndex(initial.mode)));
 
-        auto knobRow = content;
+    characterSmoother.reset(
+        rampSamples,
+        static_cast<float>(validCharacterIndex(initial.character)));
 
-        for (int i = 0; i < controlCount; ++i)
+    enableSmoother.reset(
+        rampSamples,
+        initial.enabled ? 1.0f : 0.0f);
+
+    reset();
+}
+
+void DistortionDSP::reset() noexcept
+{
+    toneStateLeft = 0.0f;
+    toneStateRight = 0.0f;
+
+    bodyStateLeft = 0.0f;
+    bodyStateRight = 0.0f;
+}
+
+void DistortionDSP::setParameters(
+    const Parameters& parameters) noexcept
+{
+    driveSmoother.setTarget(
+        clampParameter(parameters.drive, 0.0f, 10.0f));
+
+    toneSmoother.setTarget(
+        clampParameter(parameters.tone, 0.0f, 10.0f));
+
+    biasSmoother.setTarget(
+        clampParameter(parameters.bias, 0.0f, 10.0f));
+
+    bodySmoother.setTarget(
+        clampParameter(parameters.body, 0.0f, 10.0f));
+
+    mixSmoother.setTarget(
+        clampParameter(parameters.mix, 0.0f, 10.0f));
+
+    modeSmoother.setTarget(
+        static_cast<float>(validModeIndex(parameters.mode)));
+
+    characterSmoother.setTarget(
+        static_cast<float>(validCharacterIndex(parameters.character)));
+
+    enableSmoother.setTarget(
+        parameters.enabled ? 1.0f : 0.0f);
+}
+
+float DistortionDSP::processWaveshaper(
+    float input,
+    Mode mode,
+    Character character) noexcept
+{
+    const float safeInput = finiteOrZero(input);
+
+    float shaped = 0.0f;
+
+    // First stage: select the distortion algorithm.
+    // Drive + Tube intentionally retains the original tanh curve.
+    switch (mode)
+    {
+        case Mode::drive:
+            shaped = std::tanh(safeInput);
+            break;
+
+        case Mode::overdrive:
         {
-            const int x = i * columnWidth;
+            const float asymmetric =
+                safeInput >= 0.0f
+                    ? safeInput * 1.08f
+                    : safeInput * 0.92f;
 
-            auto cell = juce::Rectangle<int> (
-                content.getX() + x,
-                content.getY(),
-                columnWidth,
-                content.getHeight());
-
-            auto labelCell = juce::Rectangle<int> (
-                labelRow.getX() + x,
-                labelRow.getY(),
-                columnWidth,
-                labelRow.getHeight());
-
-            labels[i]->setBounds (
-                labelCell.reduced (1, 0));
-
-            const int knobWidth =
-                juce::jmin (72, columnWidth - 4);
-
-            const int knobHeight =
-                juce::jmin (100, knobRow.getHeight());
-
-            sliders[i]->setBounds (
-                cell.getCentreX() - knobWidth / 2,
-                knobRow.getY() + 2,
-                knobWidth,
-                knobHeight);
+            shaped = std::tanh(asymmetric * 1.45f)
+                   / std::tanh(1.45f);
+            break;
         }
-    };
 
-    juce::Slider* distortionSliders[] =
+        case Mode::distortion:
+            shaped = (2.0f / pi)
+                   * std::atan(safeInput * 3.2f);
+            break;
+
+        case Mode::fuzz:
+        {
+            const float boosted = safeInput * 4.5f;
+            const float soft = std::tanh(boosted);
+
+            const float folded = std::sin(
+                std::clamp(
+                    boosted,
+                    -pi * 0.5f,
+                    pi * 0.5f));
+
+            shaped = std::clamp(
+                0.78f * soft + 0.22f * folded,
+                -1.0f,
+                1.0f);
+            break;
+        }
+
+        case Mode::hardClip:
+            shaped = std::clamp(
+                safeInput * 2.2f,
+                -1.0f,
+                1.0f);
+            break;
+    }
+
+    shaped = finiteOrZero(shaped);
+
+    // Second stage: select the saturation character.
+    // Tube is transparent for the legacy Drive curve.
+    switch (character)
     {
-        &driveKnob,
-        &toneKnob,
-        &biasKnob,
-        &bodyKnob,
-        &mixKnob
-    };
+        case Character::tube:
+        {
+            if (mode == Mode::drive)
+                return shaped;
 
-    juce::Label* distortionLabels[] =
-    {
-        &driveLbl,
-        &toneLbl,
-        &biasLbl,
-        &bodyLbl,
-        &mixLbl
-    };
+            const float tube = std::tanh(shaped * 1.18f)
+                             / std::tanh(1.18f);
 
-    layoutControls (
-        distortionArea,
-        5,
-        distortionSliders,
-        distortionLabels,
-        distOnBtn);
+            return finiteOrZero(tube);
+        }
 
-    juce::Slider* waveguideSliders[] =
-    {
-        &rateKnob,
-        &resKnob,
-        &fbKnob,
-        &dampKnob,
-        &charKnob,
-        &waveMixKnob
-    };
+        case Character::digital:
+        {
+            return finiteOrZero(
+                std::clamp(
+                    shaped * 1.35f,
+                    -1.0f,
+                    1.0f));
+        }
 
-    juce::Label* waveguideLabels[] =
-    {
-        &rateLbl,
-        &resLbl,
-        &fbLbl,
-        &dampLbl,
-        &charLbl,
-        &waveMixLbl
-    };
+        case Character::hybrid:
+        {
+            const float tube = std::tanh(shaped * 1.18f)
+                             / std::tanh(1.18f);
 
-    layoutControls (
-        waveguideArea,
-        6,
-        waveguideSliders,
-        waveguideLabels,
-        waveOnBtn);
+            const float digital = std::clamp(
+                shaped * 1.35f,
+                -1.0f,
+                1.0f);
+
+            return finiteOrZero(
+                0.5f * tube + 0.5f * digital);
+        }
+    }
+
+    return finiteOrZero(shaped);
 }
 
-//==============================================================================
-// Timer
-//==============================================================================
-
-void WaveringAudioProcessorEditor::timerCallback()
+float DistortionDSP::processChannel(
+    float input,
+    float& toneState,
+    float& bodyState,
+    float tone,
+    float drive,
+    float bias,
+    float body,
+    float modePosition,
+    float characterPosition) noexcept
 {
-    repaint();
+    const float boundedInput = std::clamp(
+        finiteOrZero(input),
+        -maximumInput,
+        maximumInput);
+
+    // Drive range: 0..10.
+    // At Drive = 2, the gain is 5, preserving the legacy test setup.
+    const float driveGain = 1.0f + drive * 2.0f;
+
+    // BIAS:
+    // 0 = negative asymmetry
+    // 5 = neutral
+    // 10 = positive asymmetry
+    const float biasAmount = (bias - 5.0f) * 0.055f;
+
+    const float biasedInput =
+        boundedInput + biasAmount;
+
+    const float positiveGain =
+        1.0f + std::max(0.0f, biasAmount) * 0.8f;
+
+    const float negativeGain =
+        1.0f + std::max(0.0f, -biasAmount) * 0.8f;
+
+    const float asymmetricInput =
+        biasedInput >= 0.0f
+            ? biasedInput * positiveGain
+            : biasedInput * negativeGain;
+
+    const float driven = finiteOrZero(
+        asymmetricInput * driveGain);
+
+    // Clamp selector positions before converting them to indices.
+    const float boundedMode = std::clamp(
+        finiteOrZero(modePosition),
+        0.0f,
+        4.0f);
+
+    const float boundedCharacter = std::clamp(
+        finiteOrZero(characterPosition),
+        0.0f,
+        2.0f);
+
+    const int lowerMode =
+        static_cast<int>(boundedMode);
+
+    const int upperMode =
+        std::min(lowerMode + 1, 4);
+
+    const float modeFraction =
+        boundedMode - static_cast<float>(lowerMode);
+
+    const int lowerCharacter =
+        static_cast<int>(boundedCharacter);
+
+    const int upperCharacter =
+        std::min(lowerCharacter + 1, 2);
+
+    const float characterFraction =
+        boundedCharacter - static_cast<float>(lowerCharacter);
+
+    // Evaluate the selected mode and character together.
+    // This avoids mixing unrelated processing paths.
+    const auto evaluate =
+        [driven](int modeIndex, int characterIndex) noexcept
+        {
+            return DistortionDSP::processWaveshaper(
+                driven,
+                static_cast<Mode>(modeIndex),
+                static_cast<Character>(characterIndex));
+        };
+
+    // Interpolate between adjacent distortion modes for Tube.
+    const float lowerModeTube =
+        evaluate(lowerMode, 0);
+
+    const float upperModeTube =
+        evaluate(upperMode, 0);
+
+    const float tubeResult =
+        lowerModeTube
+        + (upperModeTube - lowerModeTube) * modeFraction;
+
+    // Interpolate between adjacent distortion modes for Digital.
+    const float lowerModeDigital =
+        evaluate(lowerMode, 1);
+
+    const float upperModeDigital =
+        evaluate(upperMode, 1);
+
+    const float digitalResult =
+        lowerModeDigital
+        + (upperModeDigital - lowerModeDigital) * modeFraction;
+
+    // Interpolate between adjacent distortion modes for Hybrid.
+    const float lowerModeHybrid =
+        evaluate(lowerMode, 2);
+
+    const float upperModeHybrid =
+        evaluate(upperMode, 2);
+
+    const float hybridResult =
+        lowerModeHybrid
+        + (upperModeHybrid - lowerModeHybrid) * modeFraction;
+
+    // Then interpolate between the character selections.
+    float shaped = tubeResult;
+
+    if (lowerCharacter == 0)
+    {
+        shaped = tubeResult;
+    }
+    else if (lowerCharacter == 1)
+    {
+        shaped = digitalResult;
+    }
+    else
+    {
+        shaped = hybridResult;
+    }
+
+    if (upperCharacter != lowerCharacter)
+    {
+        const float upperResult =
+            upperCharacter == 1
+                ? digitalResult
+                : hybridResult;
+
+        shaped +=
+            (upperResult - shaped) * characterFraction;
+    }
+
+    const float wetBeforeTone = finiteOrZero(shaped);
+
+    // TONE: variable low-pass filter.
+    // Higher values open the filter and produce a brighter sound.
+    const float safeTone =
+        std::clamp(tone, 0.0f, 10.0f) * 0.1f;
+
+    const float cutoff =
+        500.0f * std::pow(36.0f, safeTone);
+
+    const float safeCutoff = std::min(
+        cutoff,
+        static_cast<float>(sampleRate * 0.45));
+
+    const float toneCoefficient = 1.0f - std::exp(
+        -2.0f * pi * safeCutoff
+        / static_cast<float>(sampleRate));
+
+    toneState +=
+        toneCoefficient * (wetBeforeTone - toneState);
+
+    toneState = finiteOrZero(toneState);
+
+    // BODY: low-frequency shelf-like enhancement.
+    // The centre setting (5) is neutral.
+    const float bodyCoefficient = 1.0f - std::exp(
+        -2.0f * pi * bodyCutoffHz
+        / static_cast<float>(sampleRate));
+
+    bodyState +=
+        bodyCoefficient * (toneState - bodyState);
+
+    bodyState = finiteOrZero(bodyState);
+
+    const float bodyAmount =
+        (std::clamp(body, 0.0f, 10.0f) - 5.0f) * 0.10f;
+
+    const float bodyProcessed =
+        toneState + bodyState * bodyAmount;
+
+    return finiteOrZero(bodyProcessed);
+}
+
+void DistortionDSP::processFrame(
+    float inputLeft,
+    float inputRight,
+    bool stereo,
+    float& outputLeft,
+    float& outputRight) noexcept
+{
+    const float drive = driveSmoother.next();
+    const float tone = toneSmoother.next();
+    const float bias = biasSmoother.next();
+    const float body = bodySmoother.next();
+
+    const float mix = mixSmoother.next() * 0.1f;
+
+    const float modePosition = modeSmoother.next();
+    const float characterPosition = characterSmoother.next();
+
+    const float enabled = enableSmoother.next();
+
+    const float dryLeft = finiteOrZero(inputLeft);
+
+    const float dryRight = stereo
+        ? finiteOrZero(inputRight)
+        : dryLeft;
+
+    // Exact dry bypass.
+    if (mix <= 0.0f || enabled <= 0.0f)
+    {
+        outputLeft = dryLeft;
+        outputRight = stereo ? dryRight : 0.0f;
+        return;
+    }
+
+    const float wetLeft = std::clamp(
+        processChannel(
+            dryLeft,
+            toneStateLeft,
+            bodyStateLeft,
+            tone,
+            drive,
+            bias,
+            body,
+            modePosition,
+            characterPosition),
+        -maximumWet,
+        maximumWet);
+
+    const float wetRight = stereo
+        ? std::clamp(
+            processChannel(
+                dryRight,
+                toneStateRight,
+                bodyStateRight,
+                tone,
+                drive,
+                bias,
+                body,
+                modePosition,
+                characterPosition),
+            -maximumWet,
+            maximumWet)
+        : wetLeft;
+
+    const float wetMix = std::clamp(
+        mix * enabled,
+        0.0f,
+        1.0f);
+
+    outputLeft = finiteOrZero(
+        dryLeft + (wetLeft - dryLeft) * wetMix);
+
+    outputRight = stereo
+        ? finiteOrZero(
+            dryRight + (wetRight - dryRight) * wetMix)
+        : 0.0f;
 }
