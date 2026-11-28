@@ -1,4 +1,3 @@
-
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
@@ -90,6 +89,18 @@ WaveringAudioProcessor::createParameterLayout()
             },
             0));
 
+    // Independent saturation character selector.
+    parameters.push_back (
+        std::make_unique<juce::AudioParameterChoice>(
+            juce::ParameterID { "distortionCharacter", 1 },
+            "Distortion Character",
+            juce::StringArray {
+                "Tube",
+                "Digital",
+                "Hybrid"
+            },
+            0));
+
     parameters.push_back (
         std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID { "waveRate", 1 },
@@ -175,6 +186,12 @@ WaveringAudioProcessor::readDistortionParameters() const noexcept
 
     parameters.mode = static_cast<DistortionDSP::Mode>(
         juce::jlimit (0, 4, modeIndex));
+
+    const int characterIndex = juce::roundToInt (
+        apvts.getRawParameterValue ("distortionCharacter")->load());
+
+    parameters.character = static_cast<DistortionDSP::Character>(
+        juce::jlimit (0, 2, characterIndex));
 
     return parameters;
 }
@@ -516,4 +533,3 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new WaveringAudioProcessor();
 }
-
