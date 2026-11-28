@@ -1,4 +1,3 @@
-
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 
@@ -278,7 +277,6 @@ void WaveringAudioProcessorEditor::CentralDisplay::resized()
     nextButton.setBounds (
         area.removeFromRight (42).reduced (5, 35));
 }
-
 void WaveringAudioProcessorEditor::CentralDisplay::paint (
     juce::Graphics& g)
 {
@@ -384,7 +382,7 @@ void WaveringAudioProcessorEditor::CentralDisplay::drawAnalogMeter (
     constexpr float minDb = -24.0f;
     constexpr float maxDb = 6.0f;
 
-    auto dbToAngle = [] (float db)
+    auto dbToAngle = [=] (float db)
     {
         const float proportion =
             (db - minDb) / (maxDb - minDb);
@@ -838,7 +836,6 @@ void WaveringAudioProcessorEditor::CentralDisplay::drawSpectrumPage (
             static_cast<int> (
                 std::pow (static_cast<float> (fftSize / 2),
                           startRatio * startRatio)));
-
         const int lastBin = juce::jlimit (
             firstBin + 1, fftSize / 2,
             static_cast<int> (
@@ -1398,7 +1395,6 @@ void WaveringAudioProcessorEditor::paint (juce::Graphics& g)
         juce::Colour (0xff202020),
         0.0f, static_cast<float> (getHeight()),
         false);
-
     g.setGradientFill (background);
     g.fillAll();
 
