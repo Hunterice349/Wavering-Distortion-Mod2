@@ -3,7 +3,10 @@
 #include "PluginProcessor.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <complex>
+#include <vector>
 
 //==============================================================================
 // Gothic Look And Feel
@@ -28,29 +31,35 @@ void WaveringAudioProcessorEditor::GothicLookAndFeel::drawRotarySlider (
     const float rotaryEndAngle,
     juce::Slider&)
 {
-    auto bounds = juce::Rectangle<float> (
-        static_cast<float> (x),
-        static_cast<float> (y),
-        static_cast<float> (width),
-        static_cast<float> (height)).reduced (3.0f);
+    // Use a centred square so every circular element remains perfectly round.
+    const float size = juce::jmax (
+        1.0f,
+        juce::jmin (static_cast<float> (width),
+                    static_cast<float> (height)) - 6.0f);
 
-    const float radius = juce::jmin (
-        bounds.getWidth(), bounds.getHeight()) * 0.5f;
+    auto bounds = juce::Rectangle<float> (
+        static_cast<float> (x) + (static_cast<float> (width) - size) * 0.5f,
+        static_cast<float> (y) + (static_cast<float> (height) - size) * 0.5f,
+        size,
+        size);
 
     const auto centre = bounds.getCentre();
+    const float radius = size * 0.5f;
 
     const float angle = rotaryStartAngle
         + sliderPos * (rotaryEndAngle - rotaryStartAngle);
 
-    const float ringRadius = radius * 0.91f;
-    const float lineWidth = juce::jmax (2.0f, radius * 0.09f);
+    const float ringRadius = radius * 0.88f;
+    const float lineWidth = juce::jmax (2.0f, radius * 0.085f);
 
     g.setColour (juce::Colours::black);
     g.fillEllipse (bounds);
 
     juce::ColourGradient rim (
-        juce::Colour (0xff777777), centre.x, bounds.getY(),
-        juce::Colour (0xff111111), centre.x, bounds.getBottom(),
+        juce::Colour (0xff777777),
+        centre.x, bounds.getY(),
+        juce::Colour (0xff111111),
+        centre.x, bounds.getBottom(),
         false);
 
     g.setGradientFill (rim);
@@ -61,34 +70,36 @@ void WaveringAudioProcessorEditor::GothicLookAndFeel::drawRotarySlider (
         centre.x, centre.y,
         ringRadius, ringRadius,
         0.0f,
-        rotaryStartAngle, rotaryEndAngle,
+        rotaryStartAngle,
+        rotaryEndAngle,
         true);
 
     g.setColour (juce::Colour (0xff292929));
     g.strokePath (backgroundArc,
-        juce::PathStrokeType (lineWidth));
+                  juce::PathStrokeType (lineWidth));
 
     juce::Path valueArc;
     valueArc.addCentredArc (
         centre.x, centre.y,
         ringRadius, ringRadius,
         0.0f,
-        rotaryStartAngle, angle,
+        rotaryStartAngle,
+        angle,
         true);
 
-    g.setColour (neonRed.withAlpha (0.12f));
+    g.setColour (neonRed.withAlpha (0.13f));
     g.strokePath (valueArc,
-        juce::PathStrokeType (lineWidth + 9.0f));
+                  juce::PathStrokeType (lineWidth + 9.0f));
 
-    g.setColour (bloodRed.withAlpha (0.65f));
+    g.setColour (bloodRed.withAlpha (0.75f));
     g.strokePath (valueArc,
-        juce::PathStrokeType (lineWidth + 3.0f));
+                  juce::PathStrokeType (lineWidth + 3.0f));
 
     g.setColour (neonRed);
     g.strokePath (valueArc,
-        juce::PathStrokeType (lineWidth));
+                  juce::PathStrokeType (lineWidth));
 
-    auto knobBounds = bounds.reduced (radius * 0.30f);
+    auto knobBounds = bounds.reduced (radius * 0.31f);
 
     juce::ColourGradient knobGradient (
         juce::Colour (0xff555555),
@@ -118,11 +129,9 @@ void WaveringAudioProcessorEditor::GothicLookAndFeel::drawRotarySlider (
 
     const juce::Point<float> indicatorPoint (
         centre.x + std::cos (
-            angle - juce::MathConstants<float>::halfPi)
-            * radius * 0.52f,
+            angle - juce::MathConstants<float>::halfPi) * radius * 0.51f,
         centre.y + std::sin (
-            angle - juce::MathConstants<float>::halfPi)
-            * radius * 0.52f);
+            angle - juce::MathConstants<float>::halfPi) * radius * 0.51f);
 
     juce::Path indicator;
     indicator.startNewSubPath (centre);
@@ -169,6 +178,13 @@ WaveringAudioProcessorEditor::CentralDisplay::CentralDisplay (
     WaveringAudioProcessor& p)
     : processor (p)
 {
+    // Restore the last selected page from the plug-in state.
+    currentPage = juce::jlimit (
+        0,
+        static_cast<int> (Page::Count) - 1,
+        static_cast<int> (
+            processor.apvts.state.getProperty ("displayPage", 0)));
+
     addAndMakeVisible (previousButton);
     addAndMakeVisible (nextButton);
 
@@ -195,17 +211,31 @@ WaveringAudioProcessorEditor::CentralDisplay::CentralDisplay (
     nextButton.onClick = [this] { nextPage(); };
 }
 
+void WaveringAudioProcessorEditor::CentralDisplay::saveCurrentPage()
+{
+    processor.apvts.state.setProperty (
+        "displayPage",
+        currentPage,
+        nullptr);
+}
+
 void WaveringAudioProcessorEditor::CentralDisplay::nextPage()
 {
     const int count = static_cast<int> (Page::Count);
+
     currentPage = (currentPage + 1) % count;
+
+    saveCurrentPage();
     repaint();
 }
 
 void WaveringAudioProcessorEditor::CentralDisplay::previousPage()
 {
     const int count = static_cast<int> (Page::Count);
+
     currentPage = (currentPage + count - 1) % count;
+
+    saveCurrentPage();
     repaint();
 }
 
@@ -214,14 +244,12 @@ WaveringAudioProcessorEditor::CentralDisplay::getPageName() const
 {
     switch (static_cast<Page> (currentPage))
     {
-        case Page::Main:       return "MAIN";
+        case Page::VuMeter:    return "VU METER";
         case Page::Scope:      return "OSCILLOSCOPE";
         case Page::Spectrum:   return "SPECTRUM";
         case Page::Distortion: return "DISTORTION";
         case Page::Waveguide:  return "WAVEGUIDE";
-        case Page::System:     return "SYSTEM";
-        case Page::VuMeter:    return "VU METER";
-        default:               return "MAIN";
+        default:               return "VU METER";
     }
 }
 
@@ -269,13 +297,14 @@ void WaveringAudioProcessorEditor::CentralDisplay::paint (
     g.setColour (juce::Colour (0xff790018));
     g.drawRoundedRectangle (bounds.reduced (1.0f), 8.0f, 1.5f);
 
-    g.setColour (juce::Colour (0xffff0033).withAlpha (0.08f));
+    g.setColour (juce::Colour (0xffff0033).withAlpha (0.07f));
     g.fillRoundedRectangle (bounds.reduced (5.0f), 5.0f);
 
-    auto content = bounds.reduced (55.0f, 12.0f);
+    auto content = bounds.reduced (52.0f, 10.0f);
 
     g.setColour (juce::Colour (0xffff3355));
     g.setFont (juce::Font ("Georgia", 16.0f, juce::Font::bold));
+
     g.drawText (
         getPageName(),
         content.removeFromTop (27.0f).toNearestInt(),
@@ -288,12 +317,12 @@ void WaveringAudioProcessorEditor::CentralDisplay::paint (
         content.getX(),
         content.getRight());
 
-    content.removeFromTop (8.0f);
+    content.removeFromTop (7.0f);
 
     switch (static_cast<Page> (currentPage))
     {
-        case Page::Main:
-            drawMainPage (g, content);
+        case Page::VuMeter:
+            drawVuMeterPage (g, content);
             break;
 
         case Page::Scope:
@@ -312,104 +341,232 @@ void WaveringAudioProcessorEditor::CentralDisplay::paint (
             drawWaveguidePage (g, content);
             break;
 
-        case Page::System:
-            drawSystemPage (g, content);
-            break;
-
-        case Page::VuMeter:
-            drawVuMeterPage (g, content);
-            break;
-
         default:
-            drawMainPage (g, content);
+            drawVuMeterPage (g, content);
             break;
     }
 }
 
 //==============================================================================
-// Main Page
+// Analog VU Meter
 //==============================================================================
 
-void WaveringAudioProcessorEditor::CentralDisplay::drawMainPage (
+void WaveringAudioProcessorEditor::CentralDisplay::drawAnalogMeter (
     juce::Graphics& g,
-    juce::Rectangle<float> area)
+    juce::Rectangle<float> area,
+    const juce::String& name,
+    float level)
 {
-    const bool distortionOn =
-        getParameterValue ("distortionEnabled") > 0.5f;
+    g.setColour (juce::Colour (0xff17120e));
+    g.fillRoundedRectangle (area, 5.0f);
 
-    const bool waveguideOn =
-        getParameterValue ("waveguideEnabled") > 0.5f;
+    g.setColour (juce::Colour (0xff71604b));
+    g.drawRoundedRectangle (area, 5.0f, 1.0f);
 
-    auto drawStatus = [&g] (
-        juce::Rectangle<float> box,
-        const juce::String& name,
-        bool enabled)
+    auto face = area.reduced (7.0f, 6.0f);
+
+    g.setColour (juce::Colour (0xffd8c8a7));
+    g.fillRoundedRectangle (face, 3.0f);
+
+    g.setColour (juce::Colour (0xff30271d));
+    g.drawRoundedRectangle (face, 3.0f, 1.0f);
+
+    const auto centre = juce::Point<float> (
+        face.getCentreX(),
+        face.getBottom() - 8.0f);
+
+    const float radius = juce::jmax (
+        10.0f,
+        juce::jmin (face.getWidth() * 0.43f,
+                    face.getHeight() * 0.77f));
+
+    // Vintage meter scale: -24 dB to +6 dB.
+    constexpr float minDb = -24.0f;
+    constexpr float maxDb = 6.0f;
+
+    auto dbToAngle = [] (float db)
     {
-        g.setColour (juce::Colour (0xff242020));
-        g.fillRoundedRectangle (box, 5.0f);
+        const float proportion =
+            (db - minDb) / (maxDb - minDb);
 
-        g.setColour (
-            enabled ? juce::Colour (0xffff1744)
-                    : juce::Colour (0xff666666));
-
-        g.drawRoundedRectangle (box, 5.0f, 1.2f);
-
-        g.setFont (juce::Font ("Georgia", 13.0f, juce::Font::bold));
-        g.drawText (
-            name,
-            box.removeFromTop (box.getHeight() * 0.55f),
-            juce::Justification::centred);
-
-        g.setFont (juce::Font (12.0f, juce::Font::bold));
-        g.drawText (
-            enabled ? "ACTIVE" : "BYPASS",
-            box,
-            juce::Justification::centred);
+        return juce::MathConstants<float>::pi
+            + proportion * juce::MathConstants<float>::pi;
     };
 
-    const float gap = 14.0f;
-    const float boxWidth = (area.getWidth() - gap) * 0.5f;
+    g.setColour (juce::Colour (0xff30271d));
 
-    drawStatus (
-        { area.getX(), area.getY(), boxWidth, 58.0f },
-        "DISTORTION",
-        distortionOn);
+    for (int db = -24; db <= 6; db += 3)
+    {
+        const float angle = dbToAngle (static_cast<float> (db));
 
-    drawStatus (
-        { area.getX() + boxWidth + gap, area.getY(), boxWidth, 58.0f },
-        "WAVEGUIDE",
-        waveguideOn);
+        const float innerRadius = radius * 0.78f;
+        const float outerRadius = radius * 0.91f;
 
-    auto info = area.withY (area.getY() + 70.0f);
+        const juce::Point<float> inner (
+            centre.x + std::cos (angle) * innerRadius,
+            centre.y + std::sin (angle) * innerRadius);
 
-    g.setColour (juce::Colour (0xffcccccc));
-    g.setFont (juce::Font (12.0f));
+        const juce::Point<float> outer (
+            centre.x + std::cos (angle) * outerRadius,
+            centre.y + std::sin (angle) * outerRadius);
+
+        g.drawLine (
+            inner.x, inner.y,
+            outer.x, outer.y,
+            db % 6 == 0 ? 1.5f : 0.8f);
+
+        if (db % 6 == 0)
+        {
+            const float labelRadius = radius * 0.62f;
+
+            const float labelX =
+                centre.x + std::cos (angle) * labelRadius - 10.0f;
+
+            const float labelY =
+                centre.y + std::sin (angle) * labelRadius - 6.0f;
+
+            g.setFont (juce::Font ("Georgia", 9.0f, juce::Font::bold));
+
+            g.drawText (
+                juce::String (db),
+                juce::Rectangle<float> (
+                    labelX, labelY, 20.0f, 12.0f).toNearestInt(),
+                juce::Justification::centred);
+        }
+    }
+
+    // Red warning zone.
+    const float warningStart = dbToAngle (0.0f);
+    const float warningEnd = dbToAngle (6.0f);
+
+    juce::Path warningArc;
+    warningArc.addCentredArc (
+        centre.x, centre.y,
+        radius * 0.82f,
+        radius * 0.82f,
+        0.0f,
+        warningStart,
+        warningEnd,
+        true);
+
+    g.setColour (juce::Colour (0xffa52a24));
+    g.strokePath (warningArc, juce::PathStrokeType (2.0f));
+
+    const float safeLevel = juce::jlimit (0.0f, 1.0f, level);
+
+    const float db = safeLevel > 0.000001f
+        ? juce::jlimit (-24.0f, 6.0f,
+                        20.0f * std::log10 (safeLevel))
+        : -24.0f;
+
+    const float needleAngle = dbToAngle (db);
+
+    const juce::Point<float> needleEnd (
+        centre.x + std::cos (needleAngle) * radius * 0.78f,
+        centre.y + std::sin (needleAngle) * radius * 0.78f);
+
+    g.setColour (juce::Colour (0xff8d101b));
+    g.drawLine (
+        centre.x, centre.y,
+        needleEnd.x, needleEnd.y,
+        2.0f);
+
+    g.setColour (juce::Colour (0xff30271d));
+    g.fillEllipse (
+        centre.x - 4.0f,
+        centre.y - 4.0f,
+        8.0f,
+        8.0f);
+
+    g.setColour (juce::Colour (0xffd5c7a8));
+    g.fillEllipse (
+        centre.x - 1.5f,
+        centre.y - 1.5f,
+        3.0f,
+        3.0f);
+
+    g.setColour (juce::Colour (0xff30271d));
+    g.setFont (juce::Font ("Georgia", 11.0f, juce::Font::bold));
 
     g.drawText (
-        "DRIVE  " + juce::String (getParameterValue ("drive"), 2)
-        + "       TONE  " + juce::String (getParameterValue ("tone"), 2)
-        + "       MIX  " + juce::String (getParameterValue ("mix"), 2),
-        info.removeFromTop (22.0f),
-        juce::Justification::centred);
-
-    g.drawText (
-        "RATE  " + juce::String (getParameterValue ("waveRate"), 2)
-        + "       RESONANCE  "
-        + juce::String (getParameterValue ("waveResonance"), 2)
-        + "       FEEDBACK  "
-        + juce::String (getParameterValue ("waveFeedback"), 2),
-        info.removeFromTop (22.0f),
-        juce::Justification::centred);
-
-    g.setColour (juce::Colour (0xffff3355));
-    g.drawText (
-        "HUNTERICE RECORDS",
-        info,
+        name,
+        face.getX(),
+        face.getY() + 2.0f,
+        face.getWidth(),
+        15.0f,
         juce::Justification::centred);
 }
 
+void WaveringAudioProcessorEditor::CentralDisplay::drawVuMeterPage (
+    juce::Graphics& g,
+    juce::Rectangle<float> area)
+{
+    WaveringAudioProcessor::VisualizationData data;
+    processor.copyVisualizationData (data);
+
+    float inputRms = 0.0f;
+    float outputRms = 0.0f;
+
+    if (data.numSamples > 0)
+    {
+        double inputSum = 0.0;
+        double outputSum = 0.0;
+
+        for (int i = 0; i < data.numSamples; ++i)
+        {
+            const float in =
+                data.input[static_cast<size_t> (i)];
+
+            const float out =
+                data.output[static_cast<size_t> (i)];
+
+            inputSum += static_cast<double> (in) * in;
+            outputSum += static_cast<double> (out) * out;
+        }
+
+        inputRms = static_cast<float> (
+            std::sqrt (inputSum / data.numSamples));
+
+        outputRms = static_cast<float> (
+            std::sqrt (outputSum / data.numSamples));
+    }
+
+    // Smooth meter movement.
+    const float attack = 0.55f;
+    const float release = 0.18f;
+
+    const float inputCoefficient =
+        inputRms > inputMeterLevel ? attack : release;
+
+    const float outputCoefficient =
+        outputRms > outputMeterLevel ? attack : release;
+
+    inputMeterLevel +=
+        (inputRms - inputMeterLevel) * inputCoefficient;
+
+    outputMeterLevel +=
+        (outputRms - outputMeterLevel) * outputCoefficient;
+
+    const float gap = 12.0f;
+    const float meterWidth = (area.getWidth() - gap) * 0.5f;
+    const float meterHeight = area.getHeight() - 5.0f;
+
+    drawAnalogMeter (
+        g,
+        { area.getX(), area.getY(), meterWidth, meterHeight },
+        "INPUT",
+        inputMeterLevel);
+
+    drawAnalogMeter (
+        g,
+        { area.getX() + meterWidth + gap,
+          area.getY(), meterWidth, meterHeight },
+        "OUTPUT",
+        outputMeterLevel);
+}
+
 //==============================================================================
-// Waveform Drawing
+// Waveform
 //==============================================================================
 
 void WaveringAudioProcessorEditor::CentralDisplay::drawWaveform (
@@ -428,6 +585,7 @@ void WaveringAudioProcessorEditor::CentralDisplay::drawWaveform (
     const float centreY = area.getCentreY();
 
     g.setColour (juce::Colour (0xff54202a).withAlpha (0.7f));
+
     g.drawHorizontalLine (
         static_cast<int> (centreY),
         area.getX() + 3.0f,
@@ -448,10 +606,12 @@ void WaveringAudioProcessorEditor::CentralDisplay::drawWaveform (
     {
         g.setColour (juce::Colour (0xff999999));
         g.setFont (12.0f);
+
         g.drawText (
             "WAITING FOR AUDIO",
             area.toNearestInt(),
             juce::Justification::centred);
+
         return;
     }
 
@@ -470,7 +630,8 @@ void WaveringAudioProcessorEditor::CentralDisplay::drawWaveform (
         for (int i = 0; i < count; ++i)
         {
             const float value = juce::jlimit (
-                -1.0f, 1.0f, samples[static_cast<size_t> (i)]);
+                -1.0f, 1.0f,
+                samples[static_cast<size_t> (i)]);
 
             const float x = area.getX()
                 + area.getWidth() * static_cast<float> (i)
@@ -500,7 +661,7 @@ void WaveringAudioProcessorEditor::CentralDisplay::drawWaveform (
 }
 
 //==============================================================================
-// Scope Page
+// Oscilloscope
 //==============================================================================
 
 void WaveringAudioProcessorEditor::CentralDisplay::drawScopePage (
@@ -524,6 +685,7 @@ void WaveringAudioProcessorEditor::CentralDisplay::drawScopePage (
         juce::Justification::left);
 
     g.setColour (juce::Colour (0xffff1744));
+
     g.drawText (
         "OUTPUT",
         area.getRight() - 65.0f,
@@ -534,7 +696,7 @@ void WaveringAudioProcessorEditor::CentralDisplay::drawScopePage (
 }
 
 //==============================================================================
-// Spectrum Page
+// Spectrum
 //==============================================================================
 
 void WaveringAudioProcessorEditor::CentralDisplay::drawSpectrumPage (
@@ -550,292 +712,429 @@ void WaveringAudioProcessorEditor::CentralDisplay::drawSpectrumPage (
     g.setColour (juce::Colour (0xff54202a));
     g.drawRoundedRectangle (area, 4.0f, 1.0f);
 
-    if (data.numSamples < 256)
+    constexpr int fftSize = 256;
+    constexpr int barCount = 48;
+
+    if (data.numSamples < fftSize)
     {
         g.setColour (juce::Colour (0xffaaaaaa));
         g.setFont (12.0f);
+
         g.drawText (
             "WAITING FOR AUDIO DATA",
             area.toNearestInt(),
             juce::Justification::centred);
+
         return;
     }
 
-    constexpr int fftSize = 256;
-    constexpr int barCount = 48;
+    std::array<std::complex<float>, fftSize> fftData {};
 
-    std::array<float, barCount> magnitudes {};
-
-    for (int k = 1; k <= barCount; ++k)
+    for (int i = 0; i < fftSize; ++i)
     {
-        double real = 0.0;
-        double imaginary = 0.0;
+        const int index = data.numSamples - fftSize + i;
 
-        for (int n = 0; n < fftSize; ++n)
-        {
-            const int index = data.numSamples - fftSize + n;
+        const float window = 0.5f - 0.5f * std::cos (
+            juce::MathConstants<float>::twoPi
+            * static_cast<float> (i)
+            / static_cast<float> (fftSize - 1));
 
-            const float window =
-                0.5f - 0.5f * std::cos (
-                    juce::MathConstants<float>::twoPi
-                    * static_cast<float> (n)
-                    / static_cast<float> (fftSize - 1));
-
-            const float sample =
-                data.output[static_cast<size_t> (index)] * window;
-
-            const double phase =
-                juce::MathConstants<double>::twoPi
-                * static_cast<double> (k)
-                * static_cast<double> (n)
-                / static_cast<double> (fftSize);
-
-            real += static_cast<double> (sample) * std::cos (phase);
-            imaginary -= static_cast<double> (sample) * std::sin (phase);
-        }
-
-        const double magnitude =
-            std::sqrt (real * real + imaginary * imaginary)
-            / static_cast<double> (fftSize);
-
-        magnitudes[static_cast<size_t> (k - 1)] =
-            static_cast<float> (magnitude);
+        fftData[static_cast<size_t> (i)] =
+            std::complex<float> (
+                data.output[static_cast<size_t> (index)] * window,
+                0.0f);
     }
 
-    const float gap = 2.0f;
-    const float barWidth =
-        (area.getWidth() - gap * static_cast<float> (barCount - 1))
-        / static_cast<float> (barCount);
+    // Bit-reversal permutation.
+    unsigned int j = 0;
+
+    for (unsigned int i = 1; i < fftSize; ++i)
+    {
+        unsigned int bit = fftSize >> 1;
+
+        while ((j & bit) != 0)
+        {
+            j ^= bit;
+            bit >>= 1;
+        }
+
+        j ^= bit;
+
+        if (i < j)
+            std::swap (
+                fftData[static_cast<size_t> (i)],
+                fftData[static_cast<size_t> (j)]);
+    }
+
+    // Iterative radix-2 FFT.
+    for (int length = 2; length <= fftSize; length <<= 1)
+    {
+        const float angle =
+            -juce::MathConstants<float>::twoPi
+            / static_cast<float> (length);
+
+        const std::complex<float> root (
+            std::cos (angle),
+            std::sin (angle));
+
+        for (int start = 0; start < fftSize; start += length)
+        {
+            std::complex<float> factor (1.0f, 0.0f);
+
+            const int halfLength = length / 2;
+
+            for (int k = 0; k < halfLength; ++k)
+            {
+                const auto even =
+                    fftData[static_cast<size_t> (start + k)];
+
+                const auto odd =
+                    fftData[static_cast<size_t> (
+                        start + k + halfLength)] * factor;
+
+                fftData[static_cast<size_t> (start + k)] =
+                    even + odd;
+
+                fftData[static_cast<size_t> (
+                    start + k + halfLength)] = even - odd;
+
+                factor *= root;
+            }
+        }
+    }
+
+    const float graphTop = area.getY() + 8.0f;
+    const float graphBottom = area.getBottom() - 15.0f;
+    const float graphHeight = graphBottom - graphTop;
+
+    // Horizontal grid.
+    g.setColour (juce::Colour (0xff332027));
+
+    for (int i = 1; i < 4; ++i)
+    {
+        const float y = graphTop
+            + graphHeight * static_cast<float> (i) / 4.0f;
+
+        g.drawHorizontalLine (
+            static_cast<int> (y),
+            area.getX() + 5.0f,
+            area.getRight() - 5.0f);
+    }
+
+    const float columnWidth =
+        area.getWidth() / static_cast<float> (barCount);
 
     for (int i = 0; i < barCount; ++i)
     {
-        const float magnitude =
-            magnitudes[static_cast<size_t> (i)];
+        // Logarithmic grouping of FFT bins.
+        const float startRatio =
+            static_cast<float> (i) / static_cast<float> (barCount);
+
+        const float endRatio =
+            static_cast<float> (i + 1) / static_cast<float> (barCount);
+
+        const int firstBin = juce::jlimit (
+            1, fftSize / 2 - 1,
+            static_cast<int> (
+                std::pow (static_cast<float> (fftSize / 2),
+                          startRatio * startRatio)));
+
+        const int lastBin = juce::jlimit (
+            firstBin + 1, fftSize / 2,
+            static_cast<int> (
+                std::pow (static_cast<float> (fftSize / 2),
+                          endRatio * endRatio)));
+
+        float magnitude = 0.0f;
+
+        for (int bin = firstBin; bin < lastBin; ++bin)
+        {
+            magnitude = juce::jmax (
+                magnitude,
+                std::abs (fftData[static_cast<size_t> (bin)]));
+        }
 
         const float normalized = juce::jlimit (
             0.0f, 1.0f,
-            std::log10 (1.0f + magnitude * 100.0f) / 2.0f);
+            magnitude * 0.045f);
 
-        const float barHeight =
-            normalized * (area.getHeight() - 18.0f);
+        const float barHeight = normalized * graphHeight;
 
-        const float x = area.getX()
-            + static_cast<float> (i) * (barWidth + gap);
+        const float barX =
+            area.getX() + static_cast<float> (i) * columnWidth + 1.0f;
 
-        auto bar = juce::Rectangle<float> (
-            x,
-            area.getBottom() - barHeight,
-            barWidth,
+        const float barY = graphBottom - barHeight;
+
+        const auto barBounds = juce::Rectangle<float> (
+            barX,
+            barY,
+            juce::jmax (1.0f, columnWidth - 2.0f),
             barHeight);
 
-        g.setColour (
-            juce::Colour (0xffff1744).withAlpha (0.25f));
-
-        g.fillRoundedRectangle (bar.expanded (1.0f), 1.5f);
+        g.setColour (juce::Colour (0xffff1744).withAlpha (0.18f));
+        g.fillRoundedRectangle (
+            barBounds.expanded (1.0f, 1.0f),
+            2.0f);
 
         g.setColour (juce::Colour (0xffff1744));
-        g.fillRoundedRectangle (bar, 1.5f);
+        g.fillRoundedRectangle (barBounds, 2.0f);
     }
 
-    g.setColour (juce::Colour (0xffbbbbbb));
+    g.setColour (juce::Colour (0xffa9a0a0));
     g.setFont (10.0f);
 
     g.drawText (
-        "LIVE OUTPUT SPECTRUM  /  256-POINT DFT",
-        area.getX() + 4.0f,
-        area.getY() + 2.0f,
-        area.getWidth() - 8.0f,
-        14.0f,
-        juce::Justification::centred);
+        "LOW",
+        area.getX() + 3.0f,
+        graphBottom,
+        35.0f,
+        12.0f,
+        juce::Justification::left);
+
+    g.drawText (
+        "HIGH",
+        area.getRight() - 38.0f,
+        graphBottom,
+        35.0f,
+        12.0f,
+        juce::Justification::right);
 }
 
 //==============================================================================
-// Distortion Page
+// Distortion Display
 //==============================================================================
 
 void WaveringAudioProcessorEditor::CentralDisplay::drawDistortionPage (
     juce::Graphics& g,
     juce::Rectangle<float> area)
 {
-    const int mode = juce::jlimit (
-        0,
-        4,
-        juce::roundToInt (getParameterValue ("distortionMode")));
+    g.setColour (juce::Colour (0xff080808));
+    g.fillRoundedRectangle (area, 4.0f);
 
-    const juce::StringArray modes {
-        "DRIVE", "OVERDRIVE", "DISTORTION", "FUZZ", "HARD CLIP"
-    };
+    g.setColour (juce::Colour (0xff54202a));
+    g.drawRoundedRectangle (area, 4.0f, 1.0f);
 
-    g.setColour (juce::Colour (0xffcccccc));
-    g.setFont (13.0f);
+    auto graph = area.reduced (12.0f, 10.0f);
+
+    const float centreX = graph.getCentreX();
+    const float centreY = graph.getCentreY();
+
+    // Coordinate grid.
+    g.setColour (juce::Colour (0xff392027));
+
+    g.drawHorizontalLine (
+        static_cast<int> (centreY),
+        graph.getX(),
+        graph.getRight());
+
+    g.drawVerticalLine (
+        static_cast<int> (centreX),
+        graph.getY(),
+        graph.getBottom());
+
+    for (int i = 1; i < 4; ++i)
+    {
+        const float x = graph.getX()
+            + graph.getWidth() * static_cast<float> (i) / 4.0f;
+
+        const float y = graph.getY()
+            + graph.getHeight() * static_cast<float> (i) / 4.0f;
+
+        g.drawVerticalLine (
+            static_cast<int> (x),
+            graph.getY(),
+            graph.getBottom());
+
+        g.drawHorizontalLine (
+            static_cast<int> (y),
+            graph.getX(),
+            graph.getRight());
+    }
+
+    const float drive = getParameterValue ("drive");
+    const float bias = getParameterValue ("bias");
+    const float body = getParameterValue ("body");
+
+    const float driveAmount = 1.0f + drive * 0.85f;
+    const float biasOffset = (bias - 5.0f) * 0.035f;
+    const float bodyShape = 0.75f + body * 0.05f;
+
+    juce::Path curve;
+
+    constexpr int points = 160;
+
+    for (int i = 0; i < points; ++i)
+    {
+        const float x = -1.0f
+            + 2.0f * static_cast<float> (i)
+            / static_cast<float> (points - 1);
+
+        const float driven = x * driveAmount;
+
+        const float shaped =
+            std::tanh (driven * bodyShape) / std::tanh (driveAmount * bodyShape);
+
+        const float y = juce::jlimit (
+            -1.0f, 1.0f,
+            shaped + biasOffset);
+
+        const float screenX =
+            centreX + x * graph.getWidth() * 0.48f;
+
+        const float screenY =
+            centreY - y * graph.getHeight() * 0.46f;
+
+        if (i == 0)
+            curve.startNewSubPath (screenX, screenY);
+        else
+            curve.lineTo (screenX, screenY);
+    }
+
+    g.setColour (juce::Colour (0xffff1744).withAlpha (0.17f));
+    g.strokePath (curve, juce::PathStrokeType (7.0f));
+
+    g.setColour (juce::Colour (0xffff1744));
+    g.strokePath (curve, juce::PathStrokeType (2.0f));
+
+    g.setColour (juce::Colour (0xffd0c8c8));
+    g.setFont (10.0f);
 
     g.drawText (
-        "ALGORITHM: " + modes[mode],
-        area.removeFromTop (27.0f).toNearestInt(),
-        juce::Justification::centred);
+        "INPUT",
+        graph.getX(),
+        graph.getBottom() - 13.0f,
+        45.0f,
+        12.0f,
+        juce::Justification::left);
 
-    const juce::String values =
-        "DRIVE  " + juce::String (getParameterValue ("drive"), 2)
-        + "     TONE  " + juce::String (getParameterValue ("tone"), 2)
-        + "     BIAS  " + juce::String (getParameterValue ("bias"), 2)
-        + "     BODY  " + juce::String (getParameterValue ("body"), 2)
-        + "     MIX  " + juce::String (getParameterValue ("mix"), 2);
-
-    g.setColour (juce::Colour (0xffff3355));
-    g.setFont (12.0f);
-
-    g.drawFittedText (
-        values,
-        area.toNearestInt(),
-        juce::Justification::centred,
-        2);
+    g.drawText (
+        "OUTPUT",
+        graph.getRight() - 48.0f,
+        graph.getY(),
+        48.0f,
+        12.0f,
+        juce::Justification::right);
 }
 
 //==============================================================================
-// Waveguide Page
+// Waveguide Display
 //==============================================================================
 
 void WaveringAudioProcessorEditor::CentralDisplay::drawWaveguidePage (
     juce::Graphics& g,
     juce::Rectangle<float> area)
 {
-    const juce::String values =
-        "RATE       " + juce::String (getParameterValue ("waveRate"), 2)
-        + "\nRESONANCE  "
-        + juce::String (getParameterValue ("waveResonance"), 2)
-        + "\nFEEDBACK   "
-        + juce::String (getParameterValue ("waveFeedback"), 2)
-        + "\nDAMPING    "
-        + juce::String (getParameterValue ("waveDamping"), 2)
-        + "\nCHARACTER  "
-        + juce::String (getParameterValue ("waveCharacter"), 2)
-        + "\nMIX        "
-        + juce::String (getParameterValue ("waveMix"), 2);
+    g.setColour (juce::Colour (0xff080808));
+    g.fillRoundedRectangle (area, 4.0f);
 
-    g.setColour (juce::Colour (0xffff3355));
-    g.setFont (juce::Font ("Georgia", 13.0f, juce::Font::bold));
+    g.setColour (juce::Colour (0xff54202a));
+    g.drawRoundedRectangle (area, 4.0f, 1.0f);
 
-    g.drawFittedText (
-        values,
-        area.toNearestInt(),
-        juce::Justification::centred,
-        6);
-}
+    auto graph = area.reduced (12.0f, 10.0f);
 
-//==============================================================================
-// System Page
-//==============================================================================
+    const float rate =
+        getParameterValue ("waveRate") * 0.1f;
 
-void WaveringAudioProcessorEditor::CentralDisplay::drawSystemPage (
-    juce::Graphics& g,
-    juce::Rectangle<float> area)
-{
-    g.setColour (juce::Colour (0xffcccccc));
-    g.setFont (13.0f);
+    const float resonance =
+        getParameterValue ("waveResonance") * 0.1f;
 
-    const juce::String status =
-        "HUNTERICE RECORDS\n"
-        "WAVERING DISTORTION MOD2\n\n"
-        "AUDIO ENGINE: ACTIVE\n"
-        "DSP: DISTORTION + WAVEGUIDE\n"
-        "VISUALIZATION: ATOMIC SAMPLE BUFFER\n"
-        "DISPLAY REFRESH: 30 Hz\n"
-        "AUDIO THREAD: NOT BLOCKED BY DISPLAY";
+    const float feedback =
+        getParameterValue ("waveFeedback") * 0.1f;
 
-    g.drawFittedText (
-        status,
-        area.toNearestInt(),
-        juce::Justification::centred,
-        8);
-}
+    const float damping =
+        getParameterValue ("waveDamping") * 0.1f;
 
-//==============================================================================
-// VU Meter Page
-//==============================================================================
+    const float character =
+        getParameterValue ("waveCharacter") * 0.1f;
 
-void WaveringAudioProcessorEditor::CentralDisplay::drawVuMeterPage (
-    juce::Graphics& g,
-    juce::Rectangle<float> area)
-{
-    WaveringAudioProcessor::VisualizationData data;
-    processor.copyVisualizationData (data);
+    const float centreY = graph.getCentreY();
 
-    float inputPeak = 0.0f;
-    float outputPeak = 0.0f;
+    g.setColour (juce::Colour (0xff392027));
 
-    for (int i = 0; i < data.numSamples; ++i)
+    g.drawHorizontalLine (
+        static_cast<int> (centreY),
+        graph.getX(),
+        graph.getRight());
+
+    for (int i = 1; i < 5; ++i)
     {
-        inputPeak = juce::jmax (
-            inputPeak,
-            std::abs (data.input[static_cast<size_t> (i)]));
+        const float x = graph.getX()
+            + graph.getWidth() * static_cast<float> (i) / 5.0f;
 
-        outputPeak = juce::jmax (
-            outputPeak,
-            std::abs (data.output[static_cast<size_t> (i)]));
+        g.drawVerticalLine (
+            static_cast<int> (x),
+            graph.getY(),
+            graph.getBottom());
     }
 
-    auto drawMeter = [&g] (
-        juce::Rectangle<float> bounds,
-        const juce::String& name,
-        float peak)
+    juce::Path wave;
+
+    constexpr int points = 180;
+
+    const float cycles =
+        1.0f + rate * 7.0f;
+
+    const float decay =
+        0.18f + feedback * 0.72f;
+
+    const float amplitude =
+        0.18f + resonance * 0.72f;
+
+    const float phaseOffset =
+        character * juce::MathConstants<float>::pi;
+
+    for (int i = 0; i < points; ++i)
     {
-        g.setColour (juce::Colour (0xff222222));
-        g.fillRoundedRectangle (bounds, 4.0f);
+        const float t =
+            static_cast<float> (i)
+            / static_cast<float> (points - 1);
 
-        g.setColour (juce::Colour (0xff555555));
-        g.drawRoundedRectangle (bounds, 4.0f, 1.0f);
+        const float x =
+            graph.getX() + t * graph.getWidth();
 
-        auto bar = bounds.reduced (5.0f);
-        bar.removeFromRight (
-            bar.getWidth() * (1.0f - juce::jlimit (0.0f, 1.0f, peak)));
+        const float envelope =
+            std::exp (-t * (1.0f - decay) * 2.5f);
 
-        g.setColour (juce::Colour (0xffff1744));
-        g.fillRoundedRectangle (bar, 3.0f);
+        const float fundamental =
+            std::sin (
+                t * cycles * juce::MathConstants<float>::twoPi
+                + phaseOffset);
 
-        g.setColour (juce::Colour (0xffeeeeee));
-        g.setFont (12.0f);
-        g.drawText (
-            name,
-            bounds.getX(),
-            bounds.getY() - 18.0f,
-            bounds.getWidth(),
-            16.0f,
-            juce::Justification::centred);
+        const float secondary =
+            0.35f * std::sin (
+                t * cycles * 2.0f
+                * juce::MathConstants<float>::twoPi);
 
-        const float db = peak > 0.000001f
-            ? 20.0f * std::log10 (peak)
-            : -120.0f;
+        const float value =
+            (fundamental + secondary * character)
+            * envelope
+            * amplitude
+            * (1.0f - damping * 0.35f);
 
-        g.drawText (
-            juce::String (db, 1) + " dB",
-            bounds,
-            juce::Justification::centred);
-    };
+        const float y =
+            centreY - value * graph.getHeight() * 0.43f;
 
-    const float meterWidth = area.getWidth() * 0.38f;
+        if (i == 0)
+            wave.startNewSubPath (x, y);
+        else
+            wave.lineTo (x, y);
+    }
 
-    drawMeter (
-        { area.getX() + 8.0f, area.getCentreY() - 15.0f,
-          meterWidth, 30.0f },
-        "INPUT PEAK",
-        inputPeak);
+    g.setColour (juce::Colour (0xffff1744).withAlpha (0.16f));
+    g.strokePath (wave, juce::PathStrokeType (7.0f));
 
-    drawMeter (
-        { area.getRight() - meterWidth - 8.0f,
-          area.getCentreY() - 15.0f,
-          meterWidth, 30.0f },
-        "OUTPUT PEAK",
-        outputPeak);
+    g.setColour (juce::Colour (0xffff1744));
+    g.strokePath (wave, juce::PathStrokeType (1.8f));
 
-    g.setColour (juce::Colour (0xffaaaaaa));
+    g.setColour (juce::Colour (0xffd0c8c8));
     g.setFont (10.0f);
 
     g.drawText (
-        "MONO SUM PEAK HISTORY",
-        area.getX(),
-        area.getBottom() - 18.0f,
-        area.getWidth(),
-        14.0f,
+        "WAVEGUIDE RESPONSE",
+        graph.getX(),
+        graph.getY(),
+        graph.getWidth(),
+        13.0f,
         juce::Justification::centred);
 }
 
@@ -886,9 +1185,11 @@ WaveringAudioProcessorEditor::WaveringAudioProcessorEditor (
     {
         label.setText (text, juce::dontSendNotification);
         label.setJustificationType (juce::Justification::centred);
+
         label.setColour (
             juce::Label::textColourId,
             gothicLF.textSilver);
+
         label.setLookAndFeel (&gothicLF);
         addAndMakeVisible (label);
     };
@@ -896,36 +1197,51 @@ WaveringAudioProcessorEditor::WaveringAudioProcessorEditor (
     // Distortion controls.
     setupKnob (driveKnob);
     setupLabel (driveLbl, "DRIVE");
-    driveAtt.reset (new juce::AudioProcessorValueTreeState::SliderAttachment (
-        p.apvts, "drive", driveKnob));
+
+    driveAtt.reset (
+        new juce::AudioProcessorValueTreeState::SliderAttachment (
+            p.apvts, "drive", driveKnob));
 
     setupKnob (toneKnob);
     setupLabel (toneLbl, "TONE");
-    toneAtt.reset (new juce::AudioProcessorValueTreeState::SliderAttachment (
-        p.apvts, "tone", toneKnob));
+
+    toneAtt.reset (
+        new juce::AudioProcessorValueTreeState::SliderAttachment (
+            p.apvts, "tone", toneKnob));
 
     setupKnob (biasKnob);
     setupLabel (biasLbl, "BIAS");
-    biasAtt.reset (new juce::AudioProcessorValueTreeState::SliderAttachment (
-        p.apvts, "bias", biasKnob));
+
+    biasAtt.reset (
+        new juce::AudioProcessorValueTreeState::SliderAttachment (
+            p.apvts, "bias", biasKnob));
 
     setupKnob (bodyKnob);
     setupLabel (bodyLbl, "BODY");
-    bodyAtt.reset (new juce::AudioProcessorValueTreeState::SliderAttachment (
-        p.apvts, "body", bodyKnob));
+
+    bodyAtt.reset (
+        new juce::AudioProcessorValueTreeState::SliderAttachment (
+            p.apvts, "body", bodyKnob));
 
     setupKnob (mixKnob);
     setupLabel (mixLbl, "MIX");
-    mixAtt.reset (new juce::AudioProcessorValueTreeState::SliderAttachment (
-        p.apvts, "mix", mixKnob));
+
+    mixAtt.reset (
+        new juce::AudioProcessorValueTreeState::SliderAttachment (
+            p.apvts, "mix", mixKnob));
 
     addAndMakeVisible (distOnBtn);
+
     distOnBtn.setButtonText ("DISTORTION  ON");
     distOnBtn.setClickingTogglesState (true);
+
     distOnBtn.setColour (
-        juce::TextButton::buttonColourId, gothicLF.graphite);
+        juce::TextButton::buttonColourId,
+        gothicLF.graphite);
+
     distOnBtn.setColour (
-        juce::TextButton::buttonOnColourId, gothicLF.neonRed);
+        juce::TextButton::buttonOnColourId,
+        gothicLF.neonRed);
 
     distOnAtt.reset (
         new juce::AudioProcessorValueTreeState::ButtonAttachment (
@@ -934,41 +1250,58 @@ WaveringAudioProcessorEditor::WaveringAudioProcessorEditor (
     // Waveguide controls.
     setupKnob (rateKnob);
     setupLabel (rateLbl, "RATE");
-    rateAtt.reset (new juce::AudioProcessorValueTreeState::SliderAttachment (
-        p.apvts, "waveRate", rateKnob));
+
+    rateAtt.reset (
+        new juce::AudioProcessorValueTreeState::SliderAttachment (
+            p.apvts, "waveRate", rateKnob));
 
     setupKnob (resKnob);
     setupLabel (resLbl, "RESONANCE");
-    resAtt.reset (new juce::AudioProcessorValueTreeState::SliderAttachment (
-        p.apvts, "waveResonance", resKnob));
+
+    resAtt.reset (
+        new juce::AudioProcessorValueTreeState::SliderAttachment (
+            p.apvts, "waveResonance", resKnob));
 
     setupKnob (fbKnob);
     setupLabel (fbLbl, "FEEDBACK");
-    fbAtt.reset (new juce::AudioProcessorValueTreeState::SliderAttachment (
-        p.apvts, "waveFeedback", fbKnob));
+
+    fbAtt.reset (
+        new juce::AudioProcessorValueTreeState::SliderAttachment (
+            p.apvts, "waveFeedback", fbKnob));
 
     setupKnob (dampKnob);
     setupLabel (dampLbl, "DAMPING");
-    dampAtt.reset (new juce::AudioProcessorValueTreeState::SliderAttachment (
-        p.apvts, "waveDamping", dampKnob));
+
+    dampAtt.reset (
+        new juce::AudioProcessorValueTreeState::SliderAttachment (
+            p.apvts, "waveDamping", dampKnob));
 
     setupKnob (charKnob);
     setupLabel (charLbl, "CHARACTER");
-    charAtt.reset (new juce::AudioProcessorValueTreeState::SliderAttachment (
-        p.apvts, "waveCharacter", charKnob));
+
+    charAtt.reset (
+        new juce::AudioProcessorValueTreeState::SliderAttachment (
+            p.apvts, "waveCharacter", charKnob));
 
     setupKnob (waveMixKnob);
     setupLabel (waveMixLbl, "WAVE MIX");
-    waveMixAtt.reset (new juce::AudioProcessorValueTreeState::SliderAttachment (
-        p.apvts, "waveMix", waveMixKnob));
+
+    waveMixAtt.reset (
+        new juce::AudioProcessorValueTreeState::SliderAttachment (
+            p.apvts, "waveMix", waveMixKnob));
 
     addAndMakeVisible (waveOnBtn);
+
     waveOnBtn.setButtonText ("WAVEGUIDE  ON");
     waveOnBtn.setClickingTogglesState (true);
+
     waveOnBtn.setColour (
-        juce::TextButton::buttonColourId, gothicLF.graphite);
+        juce::TextButton::buttonColourId,
+        gothicLF.graphite);
+
     waveOnBtn.setColour (
-        juce::TextButton::buttonOnColourId, gothicLF.neonRed);
+        juce::TextButton::buttonOnColourId,
+        gothicLF.neonRed);
 
     waveOnAtt.reset (
         new juce::AudioProcessorValueTreeState::ButtonAttachment (
@@ -976,17 +1309,25 @@ WaveringAudioProcessorEditor::WaveringAudioProcessorEditor (
 
     // Main title.
     addAndMakeVisible (titleLbl);
+
     titleLbl.setText (
         "WAVERING DISTORTION MOD2",
         juce::dontSendNotification);
+
     titleLbl.setFont (
         juce::Font ("Georgia", 22.0f, juce::Font::bold));
-    titleLbl.setJustificationType (juce::Justification::centred);
+
+    titleLbl.setJustificationType (
+        juce::Justification::centred);
+
     titleLbl.setColour (
-        juce::Label::textColourId, gothicLF.neonRed);
+        juce::Label::textColourId,
+        gothicLF.neonRed);
+
     titleLbl.setLookAndFeel (&gothicLF);
 
     setSize (1000, 760);
+
     startTimerHz (30);
 }
 
@@ -998,7 +1339,6 @@ WaveringAudioProcessorEditor::~WaveringAudioProcessorEditor()
 {
     stopTimer();
 
-    // Detach APVTS listeners before destroying their controls.
     driveAtt.reset();
     toneAtt.reset();
     biasAtt.reset();
@@ -1042,11 +1382,12 @@ WaveringAudioProcessorEditor::~WaveringAudioProcessorEditor()
     waveMixLbl.setLookAndFeel (nullptr);
 
     titleLbl.setLookAndFeel (nullptr);
+
     setLookAndFeel (nullptr);
 }
 
 //==============================================================================
-// Main Chassis
+// Unified Chassis
 //==============================================================================
 
 void WaveringAudioProcessorEditor::paint (juce::Graphics& g)
@@ -1061,48 +1402,84 @@ void WaveringAudioProcessorEditor::paint (juce::Graphics& g)
     g.setGradientFill (background);
     g.fillAll();
 
-    auto drawPanel = [this, &g] (
-        juce::Rectangle<int> bounds,
+    auto body = controlArea.toFloat();
+
+    juce::ColourGradient bodyGradient (
+        juce::Colour (0xff343434),
+        body.getX(), body.getY(),
+        juce::Colour (0xff101010),
+        body.getX(), body.getBottom(),
+        false);
+
+    g.setGradientFill (bodyGradient);
+    g.fillRoundedRectangle (body, 12.0f);
+
+    g.setColour (gothicLF.bloodRed.withAlpha (0.85f));
+    g.drawRoundedRectangle (body, 12.0f, 1.6f);
+
+    g.setColour (juce::Colours::white.withAlpha (0.045f));
+    g.drawRoundedRectangle (body.reduced (3.0f), 10.0f, 1.0f);
+
+    // One continuous chassis, with two functional zones.
+    auto dividerX = distortionArea.getRight()
+        + (waveguideArea.getX() - distortionArea.getRight()) / 2;
+
+    g.setColour (juce::Colour (0xff080808));
+    g.drawVerticalLine (
+        dividerX,
+        static_cast<float> (controlArea.getY() + 42),
+        static_cast<float> (controlArea.getBottom() - 12));
+
+    g.setColour (juce::Colour (0xff6d1826).withAlpha (0.8f));
+    g.drawVerticalLine (
+        dividerX + 1,
+        static_cast<float> (controlArea.getY() + 42),
+        static_cast<float> (controlArea.getBottom() - 12));
+
+    auto drawSectionTitle = [&g] (
+        juce::Rectangle<int> area,
         const juce::String& heading)
     {
-        auto plate = bounds.toFloat();
+        auto titleArea = area.reduced (8, 0).removeFromTop (32);
 
-        juce::ColourGradient gradient (
-            juce::Colour (0xff292929),
-            plate.getX(), plate.getY(),
-            juce::Colour (0xff101010),
-            plate.getX(), plate.getBottom(),
-            false);
-
-        g.setGradientFill (gradient);
-        g.fillRoundedRectangle (plate, 10.0f);
-
-        g.setColour (gothicLF.bloodRed.withAlpha (0.85f));
-        g.drawRoundedRectangle (plate, 10.0f, 1.6f);
-
-        g.setColour (juce::Colours::white.withAlpha (0.045f));
-        g.drawRoundedRectangle (plate.reduced (3.0f), 8.0f, 1.0f);
-
-        auto headingArea = bounds.reduced (12, 0).removeFromTop (34);
-
-        g.setColour (gothicLF.neonRed);
-        g.setFont (juce::Font ("Georgia", 16.0f, juce::Font::bold));
+        g.setColour (juce::Colour (0xffff1744));
+        g.setFont (juce::Font ("Georgia", 15.0f, juce::Font::bold));
 
         g.drawFittedText (
             heading,
-            headingArea,
+            titleArea,
             juce::Justification::centred,
             1);
 
-        g.setColour (gothicLF.bloodRed.withAlpha (0.8f));
+        g.setColour (juce::Colour (0xff850018).withAlpha (0.8f));
+
         g.drawHorizontalLine (
-            headingArea.getBottom() + 2,
-            static_cast<float> (bounds.getX() + 14),
-            static_cast<float> (bounds.getRight() - 14));
+            titleArea.getBottom(),
+            static_cast<float> (area.getX() + 12),
+            static_cast<float> (area.getRight() - 12));
     };
 
-    drawPanel (distortionArea, "I  /  DISTORTION");
-    drawPanel (waveguideArea, "II  /  WAVEGUIDE");
+    drawSectionTitle (distortionArea, "I  /  DISTORTION");
+    drawSectionTitle (waveguideArea, "II  /  WAVEGUIDE");
+
+    // Recessed display bezel.
+    auto screenFrame = displayArea.toFloat().expanded (7.0f, 7.0f);
+
+    g.setColour (juce::Colour (0xff080808));
+    g.fillRoundedRectangle (screenFrame, 12.0f);
+
+    juce::ColourGradient bezelGradient (
+        juce::Colour (0xff777777),
+        screenFrame.getX(), screenFrame.getY(),
+        juce::Colour (0xff151515),
+        screenFrame.getRight(), screenFrame.getBottom(),
+        false);
+
+    g.setGradientFill (bezelGradient);
+    g.drawRoundedRectangle (screenFrame, 12.0f, 2.0f);
+
+    g.setColour (juce::Colour (0xff050505));
+    g.drawRoundedRectangle (screenFrame.reduced (3.0f), 9.0f, 1.0f);
 
     auto drawScrew = [&g] (float x, float y)
     {
@@ -1117,8 +1494,14 @@ void WaveringAudioProcessorEditor::paint (juce::Graphics& g)
     };
 
     drawScrew (10.0f, 10.0f);
-    drawScrew (static_cast<float> (getWidth() - 10), 10.0f);
-    drawScrew (10.0f, static_cast<float> (getHeight() - 10));
+    drawScrew (
+        static_cast<float> (getWidth() - 10),
+        10.0f);
+
+    drawScrew (
+        10.0f,
+        static_cast<float> (getHeight() - 10));
+
     drawScrew (
         static_cast<float> (getWidth() - 10),
         static_cast<float> (getHeight() - 10));
@@ -1135,19 +1518,23 @@ void WaveringAudioProcessorEditor::resized()
     auto header = bounds.removeFromTop (42);
     titleLbl.setBounds (header);
 
-    bounds.removeFromTop (8);
+    bounds.removeFromTop (12);
 
     displayArea = bounds.removeFromTop (220);
     centralDisplay.setBounds (displayArea);
 
-    bounds.removeFromTop (14);
+    bounds.removeFromTop (18);
 
-    const int gap = 14;
-    const int panelWidth = (bounds.getWidth() - gap) / 2;
+    controlArea = bounds;
 
-    distortionArea = bounds.removeFromLeft (panelWidth);
-    bounds.removeFromLeft (gap);
-    waveguideArea = bounds;
+    auto controls = controlArea.reduced (8, 8);
+
+    const int gap = 10;
+    const int panelWidth = (controls.getWidth() - gap) / 2;
+
+    distortionArea = controls.removeFromLeft (panelWidth);
+    controls.removeFromLeft (gap);
+    waveguideArea = controls;
 
     auto layoutControls = [] (
         juce::Rectangle<int> panel,
@@ -1156,28 +1543,29 @@ void WaveringAudioProcessorEditor::resized()
         juce::Label** labels,
         juce::TextButton& button)
     {
-        auto content = panel.reduced (9, 42);
+        auto content = panel.reduced (8, 38);
 
-        auto buttonArea = content.removeFromBottom (34);
-        button.setBounds (buttonArea.reduced (7, 2));
+        auto buttonArea = content.removeFromBottom (32);
+        button.setBounds (buttonArea.reduced (5, 2));
 
-        content.removeFromBottom (7);
+        content.removeFromBottom (5);
+
+        auto labelRow = content.removeFromTop (22);
+        auto knobRow = content;
 
         const int columnWidth =
-            content.getWidth() / controlCount;
-
-        auto labelRow = content.removeFromTop (24);
-        auto knobRow = content;
+            juce::jmax (1, content.getWidth() / controlCount);
 
         for (int i = 0; i < controlCount; ++i)
         {
-            const int x = content.getX() + i * columnWidth;
+            const int x =
+                content.getX() + i * columnWidth;
 
             auto cell = juce::Rectangle<int> (
                 x,
-                content.getY(),
+                knobRow.getY(),
                 columnWidth,
-                content.getHeight());
+                knobRow.getHeight());
 
             auto labelCell = juce::Rectangle<int> (
                 labelRow.getX() + i * columnWidth,
@@ -1185,17 +1573,20 @@ void WaveringAudioProcessorEditor::resized()
                 columnWidth,
                 labelRow.getHeight());
 
-            labels[i]->setBounds (labelCell.reduced (1, 0));
+            labels[i]->setBounds (
+                labelCell.reduced (1, 0));
 
-            const int knobWidth = juce::jmin (
-                76, juce::jmax (48, columnWidth - 4));
+            const int knobWidth = juce::jmax (
+                44,
+                juce::jmin (76, columnWidth - 4));
 
             const int knobHeight = juce::jmin (
-                112, knobRow.getHeight());
+                112,
+                knobRow.getHeight());
 
             sliders[i]->setBounds (
                 cell.getCentreX() - knobWidth / 2,
-                knobRow.getY() + 2,
+                knobRow.getY() + 1,
                 knobWidth,
                 knobHeight);
         }
@@ -1203,34 +1594,54 @@ void WaveringAudioProcessorEditor::resized()
 
     juce::Slider* distortionSliders[] =
     {
-        &driveKnob, &toneKnob, &biasKnob, &bodyKnob, &mixKnob
+        &driveKnob,
+        &toneKnob,
+        &biasKnob,
+        &bodyKnob,
+        &mixKnob
     };
 
     juce::Label* distortionLabels[] =
     {
-        &driveLbl, &toneLbl, &biasLbl, &bodyLbl, &mixLbl
+        &driveLbl,
+        &toneLbl,
+        &biasLbl,
+        &bodyLbl,
+        &mixLbl
     };
 
     layoutControls (
-        distortionArea, 5,
-        distortionSliders, distortionLabels,
+        distortionArea,
+        5,
+        distortionSliders,
+        distortionLabels,
         distOnBtn);
 
     juce::Slider* waveguideSliders[] =
     {
-        &rateKnob, &resKnob, &fbKnob,
-        &dampKnob, &charKnob, &waveMixKnob
+        &rateKnob,
+        &resKnob,
+        &fbKnob,
+        &dampKnob,
+        &charKnob,
+        &waveMixKnob
     };
 
     juce::Label* waveguideLabels[] =
     {
-        &rateLbl, &resLbl, &fbLbl,
-        &dampLbl, &charLbl, &waveMixLbl
+        &rateLbl,
+        &resLbl,
+        &fbLbl,
+        &dampLbl,
+        &charLbl,
+        &waveMixLbl
     };
 
     layoutControls (
-        waveguideArea, 6,
-        waveguideSliders, waveguideLabels,
+        waveguideArea,
+        6,
+        waveguideSliders,
+        waveguideLabels,
         waveOnBtn);
 }
 
