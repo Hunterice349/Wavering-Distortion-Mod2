@@ -2,13 +2,16 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+
+#include <memory>
+
 #include "PluginProcessor.h"
 
 class WaveringAudioProcessorEditor : public juce::AudioProcessorEditor,
                                      private juce::Timer
 {
 public:
-    WaveringAudioProcessorEditor (WaveringAudioProcessor&);
+    explicit WaveringAudioProcessorEditor (WaveringAudioProcessor&);
     ~WaveringAudioProcessorEditor() override;
 
     void paint (juce::Graphics&) override;
@@ -16,9 +19,10 @@ public:
     void timerCallback() override;
 
 private:
-    //======================================================================
-    // Premium Gothic Look And Feel
-    //======================================================================
+
+    //==============================================================
+    // GOTHIC LOOK AND FEEL
+    //==============================================================
 
     class GothicLookAndFeel : public juce::LookAndFeel_V4
     {
@@ -37,23 +41,26 @@ private:
             juce::Slider&) override;
 
         juce::Font getLabelFont (juce::Label&) override;
-        void drawLabel (juce::Graphics&, juce::Label&) override;
 
-        const juce::Colour bgBlack { 0xff050505 };
-        const juce::Colour graphite { 0xff1a1a1a };
-        const juce::Colour steel { 0xff2a2a2a };
-        const juce::Colour neonRed { 0xffff0033 };
-        const juce::Colour bloodRed { 0xff8a0000 };
-        const juce::Colour textSilver { 0xffcccccc };
-        const juce::Colour darkBurgundy { 0xff240609 };
-        const juce::Colour woodBrown { 0xff382116 };
+        void drawLabel (
+            juce::Graphics&,
+            juce::Label&) override;
+
+        const juce::Colour bgBlack       { 0xff050505 };
+        const juce::Colour graphite      { 0xff171717 };
+        const juce::Colour steel         { 0xff343434 };
+        const juce::Colour neonRed       { 0xffff1744 };
+        const juce::Colour bloodRed      { 0xff850018 };
+        const juce::Colour textSilver    { 0xffd0c8c8 };
+        const juce::Colour darkBurgundy  { 0xff240609 };
+        const juce::Colour woodBrown     { 0xff382116 };
     };
 
     GothicLookAndFeel gothicLF;
 
-    //======================================================================
-    // Central Display
-    //======================================================================
+    //==============================================================
+    // CENTRAL DISPLAY
+    //==============================================================
 
     class CentralDisplay : public juce::Component
     {
@@ -67,15 +74,14 @@ private:
         void previousPage();
 
     private:
+
         enum class Page
         {
-            Main = 0,
+            VuMeter = 0,
             Scope,
             Spectrum,
             Distortion,
             Waveguide,
-            System,
-            VuMeter,
             Count
         };
 
@@ -86,9 +92,15 @@ private:
         juce::TextButton previousButton;
         juce::TextButton nextButton;
 
+        // Analog meter ballistics.
+        float inputMeterLevel = 0.0f;
+        float outputMeterLevel = 0.0f;
+
         juce::String getPageName() const;
 
-        void drawMainPage (
+        void saveCurrentPage();
+
+        void drawVuMeterPage (
             juce::Graphics&,
             juce::Rectangle<float>);
 
@@ -108,20 +120,18 @@ private:
             juce::Graphics&,
             juce::Rectangle<float>);
 
-        void drawSystemPage (
-            juce::Graphics&,
-            juce::Rectangle<float>);
-
-        void drawVuMeterPage (
-            juce::Graphics&,
-            juce::Rectangle<float>);
-
         void drawWaveform (
             juce::Graphics&,
             juce::Rectangle<float>,
             const WaveringAudioProcessor::VisualizationData&,
             bool showInput,
             bool showOutput);
+
+        void drawAnalogMeter (
+            juce::Graphics&,
+            juce::Rectangle<float>,
+            const juce::String&,
+            float level);
 
         float getParameterValue (
             const juce::String& parameterID) const noexcept;
@@ -131,9 +141,9 @@ private:
 
     CentralDisplay centralDisplay;
 
-    //======================================================================
-    // Premium Knobs
-    //======================================================================
+    //==============================================================
+    // PREMIUM ROTARY KNOBS
+    //==============================================================
 
     struct PremiumKnob : public juce::Slider
     {
@@ -165,9 +175,9 @@ private:
         }
     };
 
-    //======================================================================
-    // APVTS Attachments
-    //======================================================================
+    //==============================================================
+    // APVTS ATTACHMENTS
+    //==============================================================
 
     std::unique_ptr<
         juce::AudioProcessorValueTreeState::SliderAttachment>
@@ -188,9 +198,9 @@ private:
         distOnAtt,
         waveOnAtt;
 
-    //======================================================================
-    // Distortion Controls
-    //======================================================================
+    //==============================================================
+    // DISTORTION CONTROLS
+    //==============================================================
 
     PremiumKnob driveKnob;
     PremiumKnob toneKnob;
@@ -206,9 +216,9 @@ private:
 
     juce::TextButton distOnBtn;
 
-    //======================================================================
-    // Waveguide Controls
-    //======================================================================
+    //==============================================================
+    // WAVEGUIDE CONTROLS
+    //==============================================================
 
     PremiumKnob rateKnob;
     PremiumKnob resKnob;
@@ -226,13 +236,14 @@ private:
 
     juce::TextButton waveOnBtn;
 
-    //======================================================================
-    // Main Interface
-    //======================================================================
+    //==============================================================
+    // UNIFIED CHASSIS
+    //==============================================================
 
     GothicLabel titleLbl;
 
     juce::Rectangle<int> displayArea;
+    juce::Rectangle<int> controlArea;
     juce::Rectangle<int> distortionArea;
     juce::Rectangle<int> waveguideArea;
 
