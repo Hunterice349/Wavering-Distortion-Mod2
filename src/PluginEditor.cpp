@@ -2738,3 +2738,453 @@ void WaveringAudioProcessorEditor::paint(juce::Graphics& g)
             centre.y - diameter * 0.5f,
             diameter,
             diameter);
+
+    g.drawHorizontalLine(
+        static_cast<int>(centreY),
+        graph.getX(),
+        graph.getRight());
+
+    for (int i = 1; i < 5; ++i)
+    {
+        const float x = graph.getX()
+            + graph.getWidth() * static_cast<float>(i) / 5.0f;
+
+        g.drawVerticalLine(
+            static_cast<int>(x),
+            graph.getY(),
+            graph.getBottom());
+    }
+
+    juce::Path wave;
+
+    constexpr int points = 180;
+
+    const float cycles = 1.0f + rate * 7.0f;
+    const float decay = 0.18f + feedback * 0.72f;
+    const float amplitude = 0.18f + resonance * 0.72f;
+    const float phaseOffset = character * pi;
+
+    for (int i = 0; i < points; ++i)
+    {
+        const float t =
+            static_cast<float>(i) / static_cast<float>(points - 1);
+
+        const float x = graph.getX() + t * graph.getWidth();
+
+        const float envelope =
+            std::exp(-t * (1.0f - decay) * 2.5f);
+
+        const float fundamental =
+            std::sin(t * cycles * 2.0f * pi + phaseOffset);
+
+        const float secondary =
+            0.35f * std::sin(t * cycles * 4.0f * pi);
+
+        const float value =
+            (fundamental + secondary * character)
+            * envelope
+            * amplitude
+            * (1.0f - damping * 0.35f);
+
+        const float y =
+            centreY - value * graph.getHeight() * 0.43f;
+
+        if (i == 0)
+            wave.startNewSubPath(x, y);
+        else
+            wave.lineTo(x, y);
+    }
+
+    g.setColour(juce::Colour(0xffff1744).withAlpha(0.16f));
+    g.strokePath(wave, juce::PathStrokeType(7.0f));
+
+    g.setColour(juce::Colour(0xffff1744));
+    g.strokePath(wave, juce::PathStrokeType(1.8f));
+
+    g.setColour(juce::Colour(0xffd0c8c8));
+    g.setFont(10.0f);
+
+    g.drawText(
+        "WAVEGUIDE RESPONSE",
+        graph.getX(),
+        graph.getY(),
+        graph.getWidth(),
+        13.0f,
+        juce::Justification::centred);
+}
+
+//==============================================================================
+// Editor Constructor
+//==============================================================================
+
+WaveringAudioProcessorEditor::WaveringAudioProcessorEditor(
+    WaveringAudioProcessor& p)
+    : AudioProcessorEditor(&p),
+      centralDisplay(p)
+{
+    setLookAndFeel(&gothicLF);
+    setOpaque(true);
+
+    addAndMakeVisible(centralDisplay);
+
+    const auto setupKnob = [this](PremiumKnob& knob)
+    {
+        knob.setSliderStyle(
+            juce::Slider::RotaryHorizontalVerticalDrag);
+
+        knob.setTextBoxStyle(
+            juce::Slider::TextBoxBelow,
+            false,
+            58,
+            20);
+
+        knob.setColour(
+            juce::Slider::textBoxTextColourId,
+            gothicLF.textSilver);
+
+        knob.setColour(
+            juce::Slider::textBoxBackgroundColourId,
+            juce::Colour(0xff090909));
+
+        knob.setColour(
+            juce::Slider::textBoxOutlineColourId,
+            juce::Colour(0xff303030));
+
+        knob.setColour(
+            juce::Slider::textBoxHighlightColourId,
+            gothicLF.bloodRed);
+
+        knob.setLookAndFeel(&gothicLF);
+        addAndMakeVisible(knob);
+    };
+
+    const auto setupLabel = [this](
+        GothicLabel& label,
+        const juce::String& text)
+    {
+        label.setText(text, juce::dontSendNotification);
+        label.setJustificationType(juce::Justification::centred);
+
+        label.setColour(
+            juce::Label::textColourId,
+            gothicLF.textSilver);
+
+        label.setLookAndFeel(&gothicLF);
+        addAndMakeVisible(label);
+    };
+
+    const auto setupCombo = [this](juce::ComboBox& combo)
+    {
+        combo.setLookAndFeel(&gothicLF);
+        combo.setColour(
+            juce::ComboBox::backgroundColourId,
+            juce::Colour(0xff090909));
+
+        combo.setColour(
+            juce::ComboBox::outlineColourId,
+            gothicLF.bloodRed);
+
+        combo.setColour(
+            juce::ComboBox::textColourId,
+            gothicLF.textSilver);
+
+        combo.setColour(
+            juce::ComboBox::arrowColourId,
+            gothicLF.neonRed);
+
+        addAndMakeVisible(combo);
+    };
+
+    // Distortion knobs.
+    setupKnob(driveKnob);
+    setupLabel(driveLbl, "DRIVE");
+
+    driveAtt = std::make_unique<SliderAttachment>(
+        p.apvts, "drive", driveKnob);
+
+    setupKnob(toneKnob);
+    setupLabel(toneLbl, "TONE");
+
+    toneAtt = std::make_unique<SliderAttachment>(
+        p.apvts, "tone", toneKnob);
+
+    setupKnob(biasKnob);
+    setupLabel(biasLbl, "BIAS");
+
+    biasAtt = std::make_unique<SliderAttachment>(
+        p.apvts, "bias", biasKnob);
+
+    setupKnob(bodyKnob);
+    setupLabel(bodyLbl, "BODY");
+
+    bodyAtt = std::make_unique<SliderAttachment>(
+        p.apvts, "body", bodyKnob);
+
+    setupKnob(mixKnob);
+    setupLabel(mixLbl, "MIX");
+
+    mixAtt = std::make_unique<SliderAttachment>(
+        p.apvts, "mix", mixKnob);
+
+    // Independent distortion algorithm selector.
+    setupLabel(distortionModeLbl, "ALGORITHM");
+
+    distortionModeBox.addItem("Drive", 1);
+    distortionModeBox.addItem("Overdrive", 2);
+    distortionModeBox.addItem("Distortion", 3);
+    distortionModeBox.addItem("Fuzz", 4);
+    distortionModeBox.addItem("Hard Clip", 5);
+
+    setupCombo(distortionModeBox);
+
+    distortionModeAtt = std::make_unique<ComboBoxAttachment>(
+        p.apvts,
+        "distortionMode",
+        distortionModeBox);
+
+    // Independent circuit architecture selector.
+    setupLabel(distortionCircuitLbl, "CIRCUIT");
+
+    distortionCircuitBox.addItem("Tube", 1);
+    distortionCircuitBox.addItem("Digital", 2);
+    distortionCircuitBox.addItem("Hybrid", 3);
+
+    setupCombo(distortionCircuitBox);
+
+    distortionCircuitAtt = std::make_unique<ComboBoxAttachment>(
+        p.apvts,
+        "distortionCircuit",
+        distortionCircuitBox);
+
+    addAndMakeVisible(distOnBtn);
+
+    distOnBtn.setButtonText("DISTORTION  ON");
+    distOnBtn.setClickingTogglesState(true);
+
+    distOnBtn.setColour(
+        juce::TextButton::buttonColourId,
+        gothicLF.graphite);
+
+    distOnBtn.setColour(
+        juce::TextButton::buttonOnColourId,
+        gothicLF.neonRed);
+
+    distOnBtn.setColour(
+        juce::TextButton::textColourOffId,
+        gothicLF.textSilver);
+
+    distOnAtt = std::make_unique<ButtonAttachment>(
+        p.apvts,
+        "distortionEnabled",
+        distOnBtn);
+
+    // Waveguide controls.
+    setupKnob(rateKnob);
+    setupLabel(rateLbl, "RATE");
+
+    rateAtt = std::make_unique<SliderAttachment>(
+        p.apvts, "waveRate", rateKnob);
+
+    setupKnob(resKnob);
+    setupLabel(resLbl, "RESONANCE");
+
+    resAtt = std::make_unique<SliderAttachment>(
+        p.apvts, "waveResonance", resKnob);
+
+    setupKnob(fbKnob);
+    setupLabel(fbLbl, "FEEDBACK");
+
+    fbAtt = std::make_unique<SliderAttachment>(
+        p.apvts, "waveFeedback", fbKnob);
+
+    setupKnob(dampKnob);
+    setupLabel(dampLbl, "DAMPING");
+
+    dampAtt = std::make_unique<SliderAttachment>(
+        p.apvts, "waveDamping", dampKnob);
+
+    setupKnob(charKnob);
+    setupLabel(charLbl, "CHARACTER");
+
+    charAtt = std::make_unique<SliderAttachment>(
+        p.apvts, "waveCharacter", charKnob);
+
+    setupKnob(waveMixKnob);
+    setupLabel(waveMixLbl, "WAVE MIX");
+
+    waveMixAtt = std::make_unique<SliderAttachment>(
+        p.apvts, "waveMix", waveMixKnob);
+
+    addAndMakeVisible(waveOnBtn);
+
+    waveOnBtn.setButtonText("WAVEGUIDE  OFF");
+    waveOnBtn.setClickingTogglesState(true);
+
+    waveOnBtn.setColour(
+        juce::TextButton::buttonColourId,
+        gothicLF.graphite);
+
+    waveOnBtn.setColour(
+        juce::TextButton::buttonOnColourId,
+        gothicLF.neonRed);
+
+    waveOnBtn.setColour(
+        juce::TextButton::textColourOffId,
+        gothicLF.textSilver);
+
+    waveOnAtt = std::make_unique<ButtonAttachment>(
+        p.apvts,
+        "waveguideEnabled",
+        waveOnBtn);
+
+    // Main title.
+    addAndMakeVisible(titleLbl);
+
+    titleLbl.setText(
+        "WAVERING DISTORTION MOD2",
+        juce::dontSendNotification);
+
+    titleLbl.setFont(
+        juce::Font("Georgia", 22.0f, juce::Font::bold));
+
+    titleLbl.setJustificationType(
+        juce::Justification::centred);
+
+    titleLbl.setColour(
+        juce::Label::textColourId,
+        gothicLF.neonRed);
+
+    titleLbl.setLookAndFeel(&gothicLF);
+
+    setSize(1000, 760);
+
+    setResizable(true, true);
+    setResizeLimits(500, 380, 1000, 760);
+
+    if (auto* constrainer = getConstrainer())
+        constrainer->setFixedAspectRatio(1000.0 / 760.0);
+
+    startTimerHz(30);
+}
+
+//==============================================================================
+// Destructor
+//==============================================================================
+
+WaveringAudioProcessorEditor::~WaveringAudioProcessorEditor()
+{
+    stopTimer();
+
+    driveAtt.reset();
+    toneAtt.reset();
+    biasAtt.reset();
+    bodyAtt.reset();
+    mixAtt.reset();
+
+    rateAtt.reset();
+    resAtt.reset();
+    fbAtt.reset();
+    dampAtt.reset();
+    charAtt.reset();
+    waveMixAtt.reset();
+
+    distOnAtt.reset();
+    waveOnAtt.reset();
+
+    distortionModeAtt.reset();
+    distortionCircuitAtt.reset();
+
+    driveKnob.setLookAndFeel(nullptr);
+    toneKnob.setLookAndFeel(nullptr);
+    biasKnob.setLookAndFeel(nullptr);
+    bodyKnob.setLookAndFeel(nullptr);
+    mixKnob.setLookAndFeel(nullptr);
+
+    rateKnob.setLookAndFeel(nullptr);
+    resKnob.setLookAndFeel(nullptr);
+    fbKnob.setLookAndFeel(nullptr);
+    dampKnob.setLookAndFeel(nullptr);
+    charKnob.setLookAndFeel(nullptr);
+    waveMixKnob.setLookAndFeel(nullptr);
+
+    driveLbl.setLookAndFeel(nullptr);
+    toneLbl.setLookAndFeel(nullptr);
+    biasLbl.setLookAndFeel(nullptr);
+    bodyLbl.setLookAndFeel(nullptr);
+    mixLbl.setLookAndFeel(nullptr);
+
+    distortionModeLbl.setLookAndFeel(nullptr);
+    distortionCircuitLbl.setLookAndFeel(nullptr);
+
+    rateLbl.setLookAndFeel(nullptr);
+    resLbl.setLookAndFeel(nullptr);
+    fbLbl.setLookAndFeel(nullptr);
+    dampLbl.setLookAndFeel(nullptr);
+    charLbl.setLookAndFeel(nullptr);
+    waveMixLbl.setLookAndFeel(nullptr);
+
+    titleLbl.setLookAndFeel(nullptr);
+
+    distortionModeBox.setLookAndFeel(nullptr);
+    distortionCircuitBox.setLookAndFeel(nullptr);
+
+    setLookAndFeel(nullptr);
+}
+
+//==============================================================================
+// Speaker Drawing
+//==============================================================================
+
+void WaveringAudioProcessorEditor::paint(juce::Graphics& g)
+{
+    juce::ColourGradient background(
+        juce::Colour(0xff050505),
+        0.0f,
+        0.0f,
+        juce::Colour(0xff202020),
+        0.0f,
+        static_cast<float>(getHeight()),
+        false);
+
+    g.setGradientFill(background);
+    g.fillAll();
+
+    auto body = controlArea.toFloat();
+
+    juce::ColourGradient bodyGradient(
+        juce::Colour(0xff343434),
+        body.getX(),
+        body.getY(),
+        juce::Colour(0xff101010),
+        body.getX(),
+        body.getBottom(),
+        false);
+
+    g.setGradientFill(bodyGradient);
+    g.fillRoundedRectangle(body, 12.0f);
+
+    g.setColour(gothicLF.bloodRed.withAlpha(0.85f));
+    g.drawRoundedRectangle(body, 12.0f, 1.6f);
+
+    g.setColour(juce::Colours::white.withAlpha(0.045f));
+    g.drawRoundedRectangle(body.reduced(3.0f), 10.0f, 1.0f);
+
+    // FIX 1: lambda uses gothicLF, which is a member of this editor.
+    const auto drawSpeaker = [this, &g](juce::Rectangle<int> area)
+    {
+        if (area.getWidth() < 12 || area.getHeight() < 12)
+            return;
+
+        auto bounds = area.toFloat().reduced(2.0f);
+
+        const float diameter = juce::jmin(
+            bounds.getWidth(),
+            bounds.getHeight());
+
+        const juce::Point<float> centre = bounds.getCentre();
+
+        const auto speakerBounds = juce::Rectangle<float>(
+            centre.x - diameter * 0.5f,
+            centre.y - diameter * 0.5f,
+            diameter,
+            diameter);
