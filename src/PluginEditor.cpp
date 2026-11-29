@@ -1,3 +1,4 @@
+
 #include "PluginEditor.h"
 
 #include <algorithm>
@@ -262,7 +263,7 @@ WaveringAudioProcessorEditor::GothicLookAndFeel::getLabelFont(
 {
     return juce::Font(
         "Georgia",
-        13.0f * uiScale,
+        13.0f * scale,
         juce::Font::bold);
 }
 
@@ -272,7 +273,7 @@ WaveringAudioProcessorEditor::GothicLookAndFeel::getComboBoxFont(
 {
     return juce::Font(
         "Georgia",
-        12.0f * uiScale,
+        12.0f * scale,
         juce::Font::bold);
 }
 
@@ -900,6 +901,158 @@ void WaveringAudioProcessorEditor::CentralDisplay::drawSpectrumPage(
             frequency);
 
         const float proportion =
+            std::log(safeFrequency / minFrequency)
+            / std::log(maxFrequency / minFrequency);
+
+        return graph.getX() + proportion * graph.getWidth();
+    };
+
+    g.setColour(juce::Colour(0xff392027));
+
+    for (int db = -72; db <= 0; db += 12)
+    {
+        const float proportion =
+            static_cast<float>(db + 72) / 72.0f;
+
+        const float y =
+            graphBottom - proportion * graphHeight;
+
+        g.drawHorizontalLine(
+            static_cast<int>(y),
+            graph.getX(),
+            graph.getRight());
+
+        g.setColour(juce::Colour(0xffa99a9a));
+        g.setFont(8.0f);
+
+        g.drawText(
+            juce::String(db),
+            graph.getX(),
+            y - 8.0f,
+            25.0f,
+            10.0f,
+            juce::Justification::left);
+
+        g.setColour(juce::Colour(0xff392027));
+    }
+
+    for (float frequency : frequencies)
+    {
+        if (frequency < minFrequency || frequency > maxFrequency)
+            continue;
+
+        const float x = frequencyToX(frequency);
+
+        g.drawVerticalLine(
+            static_cast<int>(x),
+            graphTop,
+            graphBottom);
+
+        juce::String label;
+
+        if (frequency >= 1000.0f)
+            label = juce::String(frequency / 1000.0f, 0) + "k";
+        else
+            label = juce::String(static_cast<int>(frequency)) + "Hz";
+
+        g.setColour(juce::Colour(0xffd0c8c8));
+        g.setFont(8.0f);
+
+        g.drawText(
+            label,
+            static_cast<int>(x) - 17,
+            graphBottom + 2.0f,
+            35,
+            12,
+            juce::Justification::centred);
+
+        g.setColour(juce::Colour(0xff392027));
+    }
+
+    constexpr int barCount = 56;
+
+    for (int bar = 0; bar < barCount; ++bar)
+    {
+        const float startProportion =
+            static_cast<float>(bar) / static_cast<float>(barCount);
+
+        const float endProportion =
+            static_cast<float>(bar + 1) / static_cast<float>(barCount);
+
+        const float startFrequency =
+            minFrequency
+            * std::pow(maxFrequency / minFrequency, startProportion);
+
+        const float endFrequency =
+            minFrequency
+            * std::pow(maxFrequency / minFrequency, endProportion);
+
+        const int firstBin = juce::jlimit(
+            1,
+            fftSize / 2 - 1,
+            static_cast<int>(
+                startFrequency * static_cast<float>(fftSize) / sampleRate));
+
+        const int lastBin = juce::jlimit(
+            firstBin,
+            fftSize / 2 - 1,
+            static_cast<int>(
+                endFrequency * static_cast<float>(fftSize) / sampleRate));
+
+        float magnitude = 0.0f;
+
+        for (int bin = firstBin; bin <= lastBin; ++bin)
+        {
+            magnitude = juce::jmax(
+                magnitude,
+                std::abs(fftData[static_cast<size_t>(bin)])
+                    / static_cast<float>(fftSize / 2));
+        }
+
+        const float db = magnitude > 0.000001f
+            ? juce::jlimit(-72.0f, 0.0f, 20.0f * std::log10(magnitude))
+            : -72.0f;
+
+        const float normalized =
+            (db + 72.0f) / 72.0f;
+
+        const float barHeight = normalized * graphHeight;
+
+        const float x1 = frequencyToX(startFrequency);
+        const float x2 = frequencyToX(endFrequency);
+
+        const float barWidth = juce::jmax(1.0f, x2 - x1 - 1.0f);
+
+        juce::ColourGradient barGradient(
+            juce::Colour(0xffff526d),
+            x1,
+            graphBottom - barHeight,
+            juce::Colour(0xff720018),
+            x1,
+            graphBottom,
+            false);
+
+        g.setGradientFill(barGradient);
+
+        g.fillRect(
+            x1,
+            graphBottom - barHeight,
+            barWidth,
+            barHeight);
+    }
+
+    g.setColour(juce::Colour(0xffdddddd));
+    g.setFont(8.0f);
+
+    g.drawText(
+        "Hz",
+        graph.getX(),
+        graphBottom + 2.0f,
+        20.0f,
+        12.0f,
+        juce::Justification::left);
+}
+
             std::log(safeFrequency / minFrequency)
             / std::log(maxFrequency / minFrequency);
 
@@ -1798,6 +1951,7 @@ void WaveringAudioProcessorEditor::paint(juce::Graphics& g)
         false);
 
     g.setGradientFill(bezelGradient);
+
     g.drawRoundedRectangle(screenFrame, 12.0f, 2.0f);
 
     g.setColour(juce::Colour(0xff050505));
@@ -2097,10 +2251,13 @@ void WaveringAudioProcessorEditor::resized()
 
 void WaveringAudioProcessorEditor::timerCallback()
 {
-    // FIX 2: AudioProcessorEditor::processor is the base AudioProcessor.
-    // Obtain the actual WaveringAudioProcessor before accessing its APVTS.
+    auto* processor = getAudioProcessor();
+
+    if (processor == nullptr)
+        return;
+
     auto& audioProcessor =
-        static_cast<WaveringAudioProcessor&>(getAudioProcessor());
+        static_cast<WaveringAudioProcessor&>(*processor);
 
     const bool distortionEnabled =
         parameterValue(
