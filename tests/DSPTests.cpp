@@ -1,4 +1,3 @@
-
 #include "../src/DistortionDSP.h"
 #include "../src/WaveguideDSP.h"
 
@@ -32,6 +31,7 @@ float renderSteadyState(
     p.body = 5.0f;
     p.mix = 10.0f;
     p.mode = mode;
+    p.circuit = DistortionDSP::Circuit::digital;
     p.enabled = true;
 
     DistortionDSP dsp;
@@ -46,6 +46,30 @@ float renderSteadyState(
     return left;
 }
 
+float renderCircuit(DistortionDSP::Circuit circuit)
+{
+    DistortionDSP::Parameters p;
+    p.drive = 2.0f;
+    p.tone = 10.0f;
+    p.bias = 5.0f;
+    p.body = 5.0f;
+    p.mix = 10.0f;
+    p.mode = DistortionDSP::Mode::drive;
+    p.circuit = circuit;
+    p.enabled = true;
+
+    DistortionDSP dsp;
+    dsp.prepare(48000.0, p);
+
+    float left = 0.0f;
+    float right = 0.0f;
+
+    for (int i = 0; i < 12000; ++i)
+        dsp.processFrame(0.2f, 0.2f, true, left, right);
+
+    return left;
+}
+
 float renderToneRms(float tone)
 {
     DistortionDSP::Parameters p;
@@ -55,6 +79,7 @@ float renderToneRms(float tone)
     p.body = 5.0f;
     p.mix = 10.0f;
     p.mode = DistortionDSP::Mode::drive;
+    p.circuit = DistortionDSP::Circuit::digital;
     p.enabled = true;
 
     DistortionDSP dsp;
@@ -70,8 +95,8 @@ float renderToneRms(float tone)
     {
         const float input =
             0.1f * std::sin(
-                2.0f * pi * 6000.0f *
-                static_cast<float>(i) / 48000.0f);
+                2.0f * pi * 6000.0f
+                * static_cast<float>(i) / 48000.0f);
 
         dsp.processFrame(input, input, true, left, right);
 
@@ -97,7 +122,7 @@ void testExactBypassPreservesHeadroom()
     DistortionDSP dsp;
     dsp.prepare(48000.0, p);
 
-    const std::array<float, 5> values{
+    const std::array<float, 5> values {
         1.25f, -1.75f, 4.0f, -3.0f, 0.375f
     };
 
@@ -154,7 +179,7 @@ void testLegacyDriveCurve()
 
 void testModesAreDistinct()
 {
-    const std::array<DistortionDSP::Mode, 5> modes{
+    const std::array<DistortionDSP::Mode, 5> modes {
         DistortionDSP::Mode::drive,
         DistortionDSP::Mode::overdrive,
         DistortionDSP::Mode::distortion,
@@ -162,7 +187,7 @@ void testModesAreDistinct()
         DistortionDSP::Mode::hardClip
     };
 
-    std::array<float, 5> results{};
+    std::array<float, 5> results {};
 
     for (size_t i = 0; i < modes.size(); ++i)
         results[i] = renderSteadyState(modes[i], 0.17f);
@@ -178,6 +203,30 @@ void testModesAreDistinct()
     }
 }
 
+void testCircuitsAreDistinct()
+{
+    const float tube =
+        renderCircuit(DistortionDSP::Circuit::tube);
+
+    const float digital =
+        renderCircuit(DistortionDSP::Circuit::digital);
+
+    const float hybrid =
+        renderCircuit(DistortionDSP::Circuit::hybrid);
+
+    require(
+        std::abs(tube - digital) > 0.001f,
+        "Tube and Digital circuits must sound different");
+
+    require(
+        std::abs(tube - hybrid) > 0.001f,
+        "Tube and Hybrid circuits must sound different");
+
+    require(
+        std::abs(digital - hybrid) > 0.001f,
+        "Digital and Hybrid circuits must sound different");
+}
+
 void testToneDirection()
 {
     const float darkTone = renderToneRms(0.0f);
@@ -190,7 +239,7 @@ void testToneDirection()
 
 void testDistortionExtremeInputs()
 {
-    const std::array<float, 7> inputs{
+    const std::array<float, 7> inputs {
         std::numeric_limits<float>::quiet_NaN(),
         std::numeric_limits<float>::infinity(),
         -std::numeric_limits<float>::infinity(),
@@ -209,6 +258,7 @@ void testDistortionExtremeInputs()
         p.body = 10.0f;
         p.mix = 10.0f;
         p.mode = static_cast<DistortionDSP::Mode>(mode);
+        p.circuit = DistortionDSP::Circuit::digital;
         p.enabled = true;
 
         DistortionDSP dsp;
@@ -285,6 +335,37 @@ void testModeTransitionRemainsFinite()
     }
 }
 
+void testCircuitTransitionRemainsFinite()
+{
+    DistortionDSP::Parameters p;
+    p.drive = 6.0f;
+    p.mix = 10.0f;
+    p.enabled = true;
+
+    DistortionDSP dsp;
+    dsp.prepare(48000.0, p);
+
+    float left = 0.0f;
+    float right = 0.0f;
+
+    for (int circuit = 0; circuit < 3; ++circuit)
+    {
+        p.circuit =
+            static_cast<DistortionDSP::Circuit>(circuit);
+
+        dsp.setParameters(p);
+
+        for (int i = 0; i < 1500; ++i)
+        {
+            dsp.processFrame(0.35f, -0.35f, true, left, right);
+
+            require(
+                std::isfinite(left) && std::isfinite(right),
+                "Circuit transitions must remain finite");
+        }
+    }
+}
+
 void testWaveguideExactBypass()
 {
     WaveguideDSP::Parameters p;
@@ -294,7 +375,7 @@ void testWaveguideExactBypass()
     WaveguideDSP dsp;
     dsp.prepare(48000.0, p);
 
-    const std::array<float, 5> values{
+    const std::array<float, 5> values {
         1.25f, -1.75f, 4.0f, -3.0f, 0.375f
     };
 
@@ -427,7 +508,7 @@ void testWaveguideReset()
 
 void testWaveguideExtremeInputs()
 {
-    const std::array<float, 7> inputs{
+    const std::array<float, 7> inputs {
         std::numeric_limits<float>::quiet_NaN(),
         std::numeric_limits<float>::infinity(),
         -std::numeric_limits<float>::infinity(),
@@ -483,8 +564,8 @@ void testWaveguideParameterChanges()
     {
         const float input =
             0.2f * std::sin(
-                2.0f * pi * 440.0f *
-                static_cast<float>(i) / 48000.0f);
+                2.0f * pi * 440.0f
+                * static_cast<float>(i) / 48000.0f);
 
         dsp.processFrame(input, input, true, left, right);
 
@@ -501,10 +582,12 @@ int main()
     testExactZeroMix();
     testLegacyDriveCurve();
     testModesAreDistinct();
+    testCircuitsAreDistinct();
     testToneDirection();
     testDistortionExtremeInputs();
     testDistortionMonoStereo();
     testModeTransitionRemainsFinite();
+    testCircuitTransitionRemainsFinite();
 
     testWaveguideExactBypass();
     testWaveguideImpulseDelay();
