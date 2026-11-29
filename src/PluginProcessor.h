@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -24,53 +23,74 @@ public:
     WaveringAudioProcessor();
     ~WaveringAudioProcessor() override = default;
 
-    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
 
-    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
 
-    void processBlock (
+    void processBlock(
         juce::AudioBuffer<float>&,
         juce::MidiBuffer&) override;
 
     juce::AudioProcessorEditor* createEditor();
 
-    bool hasEditor() const override { return true; }
+    bool hasEditor() const override
+    {
+        return true;
+    }
 
     const juce::String getName() const override
     {
         return JucePlugin_Name;
     }
 
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-    bool isMidiEffect() const override { return false; }
+    bool acceptsMidi() const override
+    {
+        return false;
+    }
+
+    bool producesMidi() const override
+    {
+        return false;
+    }
+
+    bool isMidiEffect() const override
+    {
+        return false;
+    }
 
     double getTailLengthSeconds() const override;
 
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-
-    void setCurrentProgram (int index) override
+    int getNumPrograms() override
     {
-        juce::ignoreUnused (index);
+        return 1;
     }
 
-    const juce::String getProgramName (int index) override
+    int getCurrentProgram() override
     {
-        return index == 0 ? juce::String ("Default") : juce::String {};
+        return 0;
     }
 
-    void changeProgramName (
+    void setCurrentProgram(int index) override
+    {
+        juce::ignoreUnused(index);
+    }
+
+    const juce::String getProgramName(int index) override
+    {
+        return index == 0 ? juce::String("Default") : juce::String {};
+    }
+
+    void changeProgramName(
         int index,
         const juce::String& newName) override
     {
-        juce::ignoreUnused (index, newName);
+        juce::ignoreUnused(index, newName);
     }
 
-    void getStateInformation (juce::MemoryBlock& destData) override;
+    void getStateInformation(juce::MemoryBlock& destData) override;
 
-    void setStateInformation (
+    void setStateInformation(
         const void* data,
         int sizeInBytes) override;
 
@@ -84,22 +104,24 @@ public:
         createParameterLayout()
     };
 
-    // Copies the most recent audio samples for the GUI.
-    // This function does not lock the audio thread.
-    void copyVisualizationData (
+    void copyVisualizationData(
         VisualizationData& destination) const noexcept;
+
+    double getCurrentSampleRate() const noexcept
+    {
+        return currentSampleRate.load(std::memory_order_relaxed);
+    }
 
 private:
     DistortionDSP distortion;
     WaveguideDSP waveguide;
 
-    double currentSampleRate = 44100.0;
+    std::atomic<double> currentSampleRate { 44100.0 };
 
     DistortionDSP::Parameters readDistortionParameters() const noexcept;
 
     WaveguideDSP::Parameters readWaveguideParameters() const noexcept;
 
-    // Lock-free audio visualization history.
     std::array<std::atomic<float>, visualizationBufferSize>
         visualizationInput {};
 
@@ -108,6 +130,6 @@ private:
 
     std::atomic<unsigned int> visualizationWritePosition { 0 };
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(
         WaveringAudioProcessor)
 };
