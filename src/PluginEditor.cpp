@@ -1625,7 +1625,8 @@ void WaveringAudioProcessorEditor::paint(juce::Graphics& g)
     g.setColour(juce::Colours::white.withAlpha(0.045f));
     g.drawRoundedRectangle(body.reduced(3.0f), 10.0f, 1.0f);
 
-    const auto drawSpeaker = [&g](juce::Rectangle<int> area)
+    // FIX 1: lambda uses gothicLF, which is a member of this editor.
+    const auto drawSpeaker = [this, &g](juce::Rectangle<int> area)
     {
         if (area.getWidth() < 12 || area.getHeight() < 12)
             return;
@@ -2096,15 +2097,20 @@ void WaveringAudioProcessorEditor::resized()
 
 void WaveringAudioProcessorEditor::timerCallback()
 {
+    // FIX 2: AudioProcessorEditor::processor is the base AudioProcessor.
+    // Obtain the actual WaveringAudioProcessor before accessing its APVTS.
+    auto& audioProcessor =
+        static_cast<WaveringAudioProcessor&>(getAudioProcessor());
+
     const bool distortionEnabled =
         parameterValue(
-            processor.apvts,
+            audioProcessor,
             "distortionEnabled",
             1.0f) > 0.5f;
 
     const bool waveguideEnabled =
         parameterValue(
-            processor.apvts,
+            audioProcessor,
             "waveguideEnabled",
             0.0f) > 0.5f;
 
