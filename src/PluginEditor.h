@@ -1,3 +1,4 @@
+
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -10,15 +11,14 @@ class WaveringAudioProcessorEditor : public juce::AudioProcessorEditor,
                                      private juce::Timer
 {
 public:
-    explicit WaveringAudioProcessorEditor (WaveringAudioProcessor&);
+    explicit WaveringAudioProcessorEditor(WaveringAudioProcessor&);
     ~WaveringAudioProcessorEditor() override;
 
-    void paint (juce::Graphics&) override;
+    void paint(juce::Graphics&) override;
     void resized() override;
     void timerCallback() override;
 
 private:
-
     using SliderAttachment =
         juce::AudioProcessorValueTreeState::SliderAttachment;
 
@@ -28,21 +28,17 @@ private:
     using ComboBoxAttachment =
         juce::AudioProcessorValueTreeState::ComboBoxAttachment;
 
-    //==============================================================
-    // GOTHIC LOOK AND FEEL
-    //==============================================================
-
     class GothicLookAndFeel : public juce::LookAndFeel_V4
     {
     public:
         GothicLookAndFeel();
 
-        void setScale (float newScale) noexcept
+        void setScale(float newScale) noexcept
         {
-            scale = juce::jlimit (0.5f, 1.0f, newScale);
+            scale = juce::jlimit(0.5f, 1.0f, newScale);
         }
 
-        void drawRotarySlider (
+        void drawRotarySlider(
             juce::Graphics&,
             int x,
             int y,
@@ -53,48 +49,41 @@ private:
             const float rotaryEndAngle,
             juce::Slider&) override;
 
-        juce::Font getLabelFont (juce::Label&) override;
+        juce::Font getLabelFont(juce::Label&) override;
+        juce::Font getComboBoxFont(juce::ComboBox&) override;
 
-        juce::Font getComboBoxFont (juce::ComboBox&) override;
-
-        void drawLabel (
+        void drawLabel(
             juce::Graphics&,
             juce::Label&) override;
 
-        const juce::Colour bgBlack       { 0xff050505 };
-        const juce::Colour graphite      { 0xff171717 };
-        const juce::Colour steel         { 0xff343434 };
-        const juce::Colour neonRed       { 0xffff1744 };
-        const juce::Colour bloodRed      { 0xff850018 };
-        const juce::Colour textSilver    { 0xffd0c8c8 };
-        const juce::Colour darkBurgundy  { 0xff240609 };
-        const juce::Colour woodBrown     { 0xff382116 };
+        const juce::Colour bgBlack      { 0xff050505 };
+        const juce::Colour graphite     { 0xff171717 };
+        const juce::Colour steel        { 0xff343434 };
+        const juce::Colour neonRed      { 0xffff1744 };
+        const juce::Colour bloodRed     { 0xff850018 };
+        const juce::Colour textSilver   { 0xffd0c8c8 };
+        const juce::Colour darkBurgundy { 0xff240609 };
+        const juce::Colour woodBrown    { 0xff382116 };
 
     private:
         float scale = 1.0f;
     };
 
     GothicLookAndFeel gothicLF;
-
     float uiScale = 1.0f;
-
-    //==============================================================
-    // CENTRAL DISPLAY
-    //==============================================================
 
     class CentralDisplay : public juce::Component
     {
     public:
-        explicit CentralDisplay (WaveringAudioProcessor&);
+        explicit CentralDisplay(WaveringAudioProcessor&);
 
-        void paint (juce::Graphics&) override;
+        void paint(juce::Graphics&) override;
         void resized() override;
 
         void nextPage();
         void previousPage();
 
     private:
-
         enum class Page
         {
             VuMeter = 0,
@@ -113,64 +102,58 @@ private:
         juce::TextButton nextButton;
 
         float inputMeterLevel = 0.0f;
+        float outputMeterLevel = 0.0f;
 
         juce::String getPageName() const;
-
         void saveCurrentPage();
 
-        void drawVuMeterPage (
+        void drawVuMeterPage(
             juce::Graphics&,
             juce::Rectangle<float>);
 
-        void drawScopePage (
+        void drawScopePage(
             juce::Graphics&,
             juce::Rectangle<float>);
 
-        void drawSpectrumPage (
+        void drawSpectrumPage(
             juce::Graphics&,
             juce::Rectangle<float>);
 
-        void drawDistortionPage (
+        void drawDistortionPage(
             juce::Graphics&,
             juce::Rectangle<float>);
 
-        void drawWaveguidePage (
+        void drawWaveguidePage(
             juce::Graphics&,
             juce::Rectangle<float>);
 
-        void drawWaveform (
+        void drawWaveform(
             juce::Graphics&,
             juce::Rectangle<float>,
             const WaveringAudioProcessor::VisualizationData&,
             bool showInput,
             bool showOutput);
 
-        void drawAnalogMeter (
+        void drawAnalogMeter(
             juce::Graphics&,
             juce::Rectangle<float>,
             const juce::String&,
             float level);
 
-        float getParameterValue (
+        float getParameterValue(
             const juce::String& parameterID) const noexcept;
 
-        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CentralDisplay)
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CentralDisplay)
     };
-
-    CentralDisplay centralDisplay;
-
-    //==============================================================
-    // PREMIUM ROTARY KNOBS
-    //==============================================================
 
     struct PremiumKnob : public juce::Slider
     {
         PremiumKnob()
         {
-            setSliderStyle (
+            setSliderStyle(
                 juce::Slider::RotaryHorizontalVerticalDrag);
 
-            setTextBoxStyle (
+            setTextBoxStyle(
                 juce::Slider::TextBoxBelow,
                 false,
                 60,
@@ -182,20 +165,16 @@ private:
     {
         GothicLabel()
         {
-            setJustificationType (
+            setJustificationType(
                 juce::Justification::centred);
 
-            setFont (
-                juce::Font (
+            setFont(
+                juce::Font(
                     "Georgia",
                     12.0f,
                     juce::Font::bold));
         }
     };
-
-    //==============================================================
-    // APVTS ATTACHMENTS
-    //==============================================================
 
     std::unique_ptr<SliderAttachment>
         driveAtt,
@@ -218,10 +197,6 @@ private:
         distortionModeAtt,
         distortionCircuitAtt;
 
-    //==============================================================
-    // DISTORTION CONTROLS
-    //==============================================================
-
     PremiumKnob driveKnob;
     PremiumKnob toneKnob;
     PremiumKnob biasKnob;
@@ -242,10 +217,6 @@ private:
 
     juce::TextButton distOnBtn;
 
-    //==============================================================
-    // WAVEGUIDE CONTROLS
-    //==============================================================
-
     PremiumKnob rateKnob;
     PremiumKnob resKnob;
     PremiumKnob fbKnob;
@@ -262,19 +233,12 @@ private:
 
     juce::TextButton waveOnBtn;
 
-    //==============================================================
-    // UNIFIED CHASSIS
-    //==============================================================
-
     GothicLabel titleLbl;
 
     juce::Rectangle<int> displayArea;
     juce::Rectangle<int> controlArea;
     juce::Rectangle<int> distortionArea;
     juce::Rectangle<int> waveguideArea;
-
-    // Visual-only speaker response.
-    // These values never enter DSP processing.
 
     juce::Rectangle<int> speakerLeftArea;
     juce::Rectangle<int> speakerRightArea;
@@ -283,6 +247,6 @@ private:
     float speakerPhase = 0.0f;
     float speakerDisplacement = 0.0f;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(
         WaveringAudioProcessorEditor)
 };
