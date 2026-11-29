@@ -1,4 +1,3 @@
-
 #include "DistortionDSP.h"
 
 namespace
@@ -73,7 +72,7 @@ int DistortionDSP::validModeIndex(Mode mode) noexcept
 int DistortionDSP::validCircuitIndex(Circuit circuit) noexcept
 {
     const int value = static_cast<int>(circuit);
-    return value >= 0 && value <= 2 ? value : 0;
+    return value >= 0 && value <= 2 ? value : 1;
 }
 
 void DistortionDSP::prepare(
@@ -188,7 +187,6 @@ void DistortionDSP::setParameters(
     enableSmoother.setTarget(
         parameters.enabled ? 1.0f : 0.0f);
 
-    // Calculate the filter coefficient outside the per-sample loop.
     const float normalizedTone =
         clampParameter(parameters.tone, 0.0f, 10.0f) * 0.1f;
 
@@ -278,14 +276,19 @@ float DistortionDSP::processCircuit(
         case Circuit::tube:
         {
             const float biased = input + biasOffset;
-            const float positive = std::tanh(biased * 1.15f);
-            const float negative = std::tanh(biased * 0.92f);
+
+            const float positive =
+                std::tanh(biased * 1.15f);
+
+            const float negative =
+                std::tanh(biased * 0.92f);
 
             return biased >= 0.0f ? positive : negative;
         }
 
+        // Neutral circuit preserves the original waveshaper response.
         case Circuit::digital:
-            return std::clamp(input * 1.35f, -1.0f, 1.0f);
+            return input;
 
         case Circuit::hybrid:
         {
@@ -328,6 +331,7 @@ float DistortionDSP::processChannel(
         boundedInput * driveGain * sustainGain + biasOffset);
 
     const float shaped = processWaveshaper(driven, mode);
+
     const float circuitOutput =
         processCircuit(shaped, circuit, bias);
 
@@ -367,10 +371,10 @@ void DistortionDSP::processFrame(
     const float enabled = enableSmoother.next();
 
     const float dryLeft = finiteOrZero(inputLeft);
+
     const float dryRight =
         stereo ? finiteOrZero(inputRight) : dryLeft;
 
-    // Exact dry bypass. The effect's filter state is left untouched.
     if (mix <= 0.0f || enabled <= 0.0f)
     {
         outputLeft = dryLeft;
@@ -384,10 +388,11 @@ void DistortionDSP::processFrame(
                 / static_cast<float>(transitionLength)
         : 1.0f;
 
-    auto render = [&](float input,
-                      float& toneState,
-                      Mode renderMode,
-                      Circuit renderCircuit) noexcept
+    auto render = [&](
+        float input,
+        float& toneState,
+        Mode renderMode,
+        Circuit renderCircuit) noexcept
     {
         return std::clamp(
             processChannel(
@@ -410,8 +415,6 @@ void DistortionDSP::processFrame(
 
     if (transitionRemaining > 0)
     {
-        // Keep independent filter-state copies for both algorithms.
-        // This prevents processing the same state twice in one sample.
         float oldToneLeft = toneStateLeft;
         float newToneLeft = toneStateLeft;
 
@@ -429,8 +432,6 @@ void DistortionDSP::processFrame(
 
         wetLeft = oldLeft + (newLeft - oldLeft) * transition;
 
-        // Blend the filter states as well, so the next sample starts
-        // from a continuous state rather than from one abrupt branch.
         toneStateLeft =
             oldToneLeft + (newToneLeft - oldToneLeft) * transition;
 
