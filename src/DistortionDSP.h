@@ -7,7 +7,7 @@
 class DistortionDSP
 {
 public:
-    // Keep the original numeric order for saved projects.
+    // Numeric order is preserved for compatibility with saved projects.
     enum class Mode : int
     {
         drive = 0,
