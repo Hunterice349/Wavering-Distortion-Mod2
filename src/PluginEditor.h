@@ -19,6 +19,15 @@ public:
 
 private:
 
+    using SliderAttachment =
+        juce::AudioProcessorValueTreeState::SliderAttachment;
+
+    using ButtonAttachment =
+        juce::AudioProcessorValueTreeState::ButtonAttachment;
+
+    using ComboBoxAttachment =
+        juce::AudioProcessorValueTreeState::ComboBoxAttachment;
+
     //==============================================================
     // GOTHIC LOOK AND FEEL
     //==============================================================
@@ -27,6 +36,11 @@ private:
     {
     public:
         GothicLookAndFeel();
+
+        void setScale (float newScale) noexcept
+        {
+            scale = juce::jlimit (0.5f, 1.0f, newScale);
+        }
 
         void drawRotarySlider (
             juce::Graphics&,
@@ -41,6 +55,8 @@ private:
 
         juce::Font getLabelFont (juce::Label&) override;
 
+        juce::Font getComboBoxFont (juce::ComboBox&) override;
+
         void drawLabel (
             juce::Graphics&,
             juce::Label&) override;
@@ -53,9 +69,14 @@ private:
         const juce::Colour textSilver    { 0xffd0c8c8 };
         const juce::Colour darkBurgundy  { 0xff240609 };
         const juce::Colour woodBrown     { 0xff382116 };
+
+    private:
+        float scale = 1.0f;
     };
 
     GothicLookAndFeel gothicLF;
+
+    float uiScale = 1.0f;
 
     //==============================================================
     // CENTRAL DISPLAY
@@ -81,7 +102,7 @@ private:
             Spectrum,
             Distortion,
             Waveguide,
-            Count = 3
+            Count
         };
 
         WaveringAudioProcessor& processor;
@@ -91,7 +112,6 @@ private:
         juce::TextButton previousButton;
         juce::TextButton nextButton;
 
-        // Analog meter ballistics.
         float inputMeterLevel = 0.0f;
 
         juce::String getPageName() const;
@@ -177,8 +197,7 @@ private:
     // APVTS ATTACHMENTS
     //==============================================================
 
-    std::unique_ptr<
-        juce::AudioProcessorValueTreeState::SliderAttachment>
+    std::unique_ptr<SliderAttachment>
         driveAtt,
         toneAtt,
         biasAtt,
@@ -191,10 +210,13 @@ private:
         charAtt,
         waveMixAtt;
 
-    std::unique_ptr<
-        juce::AudioProcessorValueTreeState::ButtonAttachment>
+    std::unique_ptr<ButtonAttachment>
         distOnAtt,
         waveOnAtt;
+
+    std::unique_ptr<ComboBoxAttachment>
+        distortionModeAtt,
+        distortionCircuitAtt;
 
     //==============================================================
     // DISTORTION CONTROLS
@@ -211,6 +233,12 @@ private:
     GothicLabel biasLbl;
     GothicLabel bodyLbl;
     GothicLabel mixLbl;
+
+    GothicLabel distortionModeLbl;
+    GothicLabel distortionCircuitLbl;
+
+    juce::ComboBox distortionModeBox;
+    juce::ComboBox distortionCircuitBox;
 
     juce::TextButton distOnBtn;
 
@@ -247,6 +275,7 @@ private:
 
     // Visual-only speaker response.
     // These values never enter DSP processing.
+
     juce::Rectangle<int> speakerLeftArea;
     juce::Rectangle<int> speakerRightArea;
 
