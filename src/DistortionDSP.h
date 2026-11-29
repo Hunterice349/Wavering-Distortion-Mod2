@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <algorithm>
@@ -7,7 +6,6 @@
 class DistortionDSP
 {
 public:
-    // Numeric order is preserved for compatibility with saved projects.
     enum class Mode : int
     {
         drive = 0,
@@ -35,7 +33,10 @@ public:
         float mix = 10.0f;
 
         Mode mode = Mode::drive;
-        Circuit circuit = Circuit::tube;
+
+        // Digital is the neutral legacy-compatible circuit.
+        Circuit circuit = Circuit::digital;
+
         bool enabled = true;
     };
 
@@ -112,8 +113,8 @@ private:
     Mode currentMode = Mode::drive;
     Mode previousMode = Mode::drive;
 
-    Circuit currentCircuit = Circuit::tube;
-    Circuit previousCircuit = Circuit::tube;
+    Circuit currentCircuit = Circuit::digital;
+    Circuit previousCircuit = Circuit::digital;
 
     int transitionRemaining = 0;
     int transitionLength = 1;
